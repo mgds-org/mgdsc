@@ -2,17 +2,20 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
+use serde::Serialize;
 use tokio::net::TcpStream;
 use tokio::time;
 use tracing::{debug, info, warn};
 
 use crate::config::ConfigMinecraftServersStatusChecker;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
 pub enum MinecraftServerStatus {
-    Online,
-    Offline,
-    Shutdown,
+    Unknown {},
+    Online {},
+    Offline {},
+    Shutdown {},
 }
 
 pub struct MinecraftServerStatusChecker {
@@ -22,8 +25,13 @@ pub struct MinecraftServerStatusChecker {
 
 impl MinecraftServerStatusChecker {
     pub fn new(config: ConfigMinecraftServersStatusChecker) -> Arc<Self> {
+        let initial_statuses = config
+            .minecraft_server_to_check
+            .iter()
+            .map(|server| (server.slug.clone(), MinecraftServerStatus::Unknown {}))
+            .collect();
         let service = Arc::new(Self {
-            server_stats: RwLock::new(HashMap::new()),
+            server_stats: RwLock::new(initial_statuses),
             config,
         });
 
@@ -35,12 +43,24 @@ impl MinecraftServerStatusChecker {
         self.server_stats.read().unwrap().get(slug).copied()
     }
 
+    pub fn get_all_statuses(&self) -> HashMap<String, MinecraftServerStatus> {
+        self.server_stats.read().unwrap().clone()
+    }
+
+    pub fn get_configured_slugs(&self) -> Vec<String> {
+        self.config
+            .minecraft_server_to_check
+            .iter()
+            .map(|server| server.slug.clone())
+            .collect()
+    }
+
     /// Marks a server as intentionally shut down until it responds again.
     pub fn mark_shutdown(&self, slug: &str) {
         self.server_stats
             .write()
             .unwrap()
-            .insert(slug.to_string(), MinecraftServerStatus::Shutdown);
+            .insert(slug.to_string(), MinecraftServerStatus::Shutdown {});
     }
 
     async fn check_server_status(&self, host: &str, port: u16) -> bool {
@@ -89,17 +109,17 @@ impl MinecraftServerStatusChecker {
 
                     let status = if online {
                         info!("Minecraft server {} is online", slug);
-                        MinecraftServerStatus::Online
-                    } else if previous == Some(MinecraftServerStatus::Shutdown) {
-                        MinecraftServerStatus::Shutdown
+                        MinecraftServerStatus::Online {}
+                    } else if previous == Some(MinecraftServerStatus::Shutdown {}) {
+                        MinecraftServerStatus::Shutdown {}
                     } else {
-                        if previous != Some(MinecraftServerStatus::Offline) && must_work {
+                        if previous != Some(MinecraftServerStatus::Offline {}) && must_work {
                             warn!(
                                 "Minecraft server {} ({}:{}) is offline but must work",
                                 slug, host, port
                             );
                         }
-                        MinecraftServerStatus::Offline
+                        MinecraftServerStatus::Offline {}
                     };
 
                     self.server_stats.write().unwrap().insert(slug, status);

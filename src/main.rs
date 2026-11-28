@@ -40,7 +40,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = ConfigLoader::new().load_from_env()?;
 
-    let _minecraft_servers_status_checker =
+    let minecraft_servers_status_checker =
         MinecraftServerStatusChecker::new(config.minecraft_servers_status_checker);
 
     let roots = ResourceRoots::new(
@@ -57,7 +57,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let minecraft_maps_zips = Arc::new(MinecraftMapsZips::new(&roots.shared_root));
     let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
-    let svr = init_http(minecraft_maps_service, minecraft_maps_zips_service);
+    let svr = init_http(
+        minecraft_maps_service,
+        minecraft_maps_zips_service,
+        minecraft_servers_status_checker,
+    );
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.http.port)).await?;
     info!("Listening on http://{}", listener.local_addr()?);
     axum::serve(listener, svr).await?;

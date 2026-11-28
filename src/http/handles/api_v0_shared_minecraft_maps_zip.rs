@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::domain::http::api_v0_shared_minecraft_maps_zip_res_not_found::ApiV0SharedMinecraftMapsZipResNotFound;
+use crate::http::error::ApiError;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
 
@@ -33,25 +33,14 @@ pub async fn api_v0_shared_minecraft_maps_zips(
                     Ok(path) => (
                         StatusCode::OK,
                         [(HeaderName::from_static("x-accel-redirect"), path)],
+                        Json(serde_json::json!({ "status": "ok" })),
                     )
                         .into_response(),
-                    Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                    Err(_) => ApiError::Internal.into_response(),
                 }
             }
-            None => not_found(&slug),
+            None => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
         },
-        None => (
-            StatusCode::NOT_FOUND,
-            Json(ApiV0SharedMinecraftMapsZipResNotFound::new(&slug)),
-        )
-            .into_response(),
+        None => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
     }
-}
-
-fn not_found(slug: &str) -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(ApiV0SharedMinecraftMapsZipResNotFound::new(slug)),
-    )
-        .into_response()
 }

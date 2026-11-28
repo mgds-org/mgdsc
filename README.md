@@ -63,6 +63,11 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | `GET /api/v0/shared/minecraft/maps/list` | Slugs of all published Minecraft maps |
 | `GET /api/v0/shared/minecraft/maps/{slug}/yaml` | Public metadata of a published map |
 | `GET /api/v0/shared/minecraft/maps/{slug}/zip` | `X-Accel-Redirect` response for a published map archive |
+| `GET /api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
+| `GET /api/v0/status/minecraft/servers/list` | Object containing slugs of all configured Minecraft servers |
+| `GET /api/v0/status/minecraft/servers/{slug}` | Status object for one configured server; an unknown slug returns a JSON `404` |
+
+Minecraft server statuses are objects with a `status` field: `{"status":"unknown"}` (before the first check), `{"status":"online"}`, `{"status":"offline"}`, or `{"status":"shutdown"}`. The list response is `{"servers":["slug", ...]}`. Errors use `{"error":"not_found","message":"..."}` (with corresponding codes `bad_request`, `method_not_allowed`, or `internal_error`). A configured server with slug `list` cannot be fetched at `/api/v0/status/minecraft/servers/list`, because that path is reserved for the list route.
 
 Clients (the website, bots) should take the base address of the API from their own configuration instead of hardcoding it.
 

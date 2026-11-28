@@ -161,7 +161,7 @@ resources:
   sharedBasePath: "h/"
   examplesBasePath: "e/"
 minecraft_servers_status_checker:
-  checkDurationInSecond: 20
+  checkDurationInSeconds: 20
   minecraftServerToCheck: []
 "#,
         )
@@ -174,7 +174,7 @@ minecraft_servers_status_checker:
     #[test]
     fn missing_resources_section_is_an_error() {
         let error = parse(
-            "http:\n  port: 8080\nminecraft_servers_status_checker:\n  checkDurationInSecond: 20\n  minecraftServerToCheck: []\n",
+            "http:\n  port: 8080\nminecraft_servers_status_checker:\n  checkDurationInSeconds: 20\n  minecraftServerToCheck: []\n",
         )
         .unwrap_err();
         assert!(matches!(error, ConfigError::Parse { .. }));
@@ -219,7 +219,7 @@ resources:
   sharedBasePath: "h/"
   examplesBasePath: "e/"
 minecraft_servers_status_checker:
-  checkDurationInSecond: 20
+  checkDurationInSeconds: 20
   minecraftServerToCheck: []
 "#,
         )
@@ -242,7 +242,7 @@ resources:
   sharedBasePath: "h/"
   examplesBasePath: "e/"
 minecraft_servers_status_checker:
-  checkDurationInSecond: 20
+  checkDurationInSeconds: 20
   minecraftServerToCheck: []
 "#,
         )
@@ -270,7 +270,7 @@ resources:
   sharedBasePath: "h/"
   examplesBasePath: "e/"
 minecraft_servers_status_checker:
-  checkDurationInSecond: 20
+  checkDurationInSeconds: 20
   minecraftServerToCheck: []
 "#,
         )
@@ -292,7 +292,7 @@ resources:
   sharedBasePath: "h/"
   examplesBasePath: "e/"
 minecraft_servers_status_checker:
-  checkDurationInSecond: 20
+  checkDurationInSeconds: 20
   minecraftServerToCheck: []
 "#,
         )
@@ -323,7 +323,7 @@ resources:
   sharedBasePath: "/srv/shared/"
   examplesBasePath: "/srv/examples/"
 minecraft_servers_status_checker:
-  checkDurationInSecond: 20
+  checkDurationInSeconds: 20
   minecraftServerToCheck:
     - host: "mc.example.net"
       port: 25565
