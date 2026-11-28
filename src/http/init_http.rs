@@ -27,6 +27,7 @@ pub fn init_http(
 ) -> Router {
     let maps_router = Router::new()
         .route("/api/v0/health", get(api_v0_health::api_v0_health))
+        .route("/api/v0/status", get(api_v0_health::api_v0_health))
         .route("/api/v0/version", get(api_v0_version::api_v0_version))
         .route(
             "/api/v0/shared/minecraft/maps/list",
