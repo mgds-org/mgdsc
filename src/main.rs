@@ -18,6 +18,7 @@ use crate::config::ConfigLoader;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
 use crate::domain::shared_content::minecraft_maps_zips::MinecraftMapsZips;
 use crate::http::init_http::init_http;
+use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
 
@@ -38,6 +39,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     info!("mgdsc: {}", build_info::version());
 
     let config = ConfigLoader::new().load_from_env()?;
+
+    let _minecraft_servers_status_checker =
+        MinecraftServerStatusChecker::new(config.minecraft_servers_status_checker);
 
     let roots = ResourceRoots::new(
         &config.resources.static_base_path,
