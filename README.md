@@ -52,6 +52,20 @@ On startup the server listens on `http://127.0.0.1:8080`, using the config embed
 
 The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: templates and assets unpacked into `data/static/` are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
 
+## Minecraft server emulator
+
+`minecraft_server_emulator.rs` is a small standalone TCP emulator for local development.
+Use for check/tests `minecraft_server_checker`.
+
+Compile and run it directly with `rustc`:
+
+```bash
+rustc minecraft_server_emulator.rs -o minecraft_server_emulator
+./minecraft_server_emulator 25565
+```
+
+The port must be a number from `0` to `65535`. Port `0` lets the operating system choose an available port; the emulator prints the address it bound to.
+
 ## API
 
 All data is served by the API, which is versioned: the current version is `v0`, under `/api/v0`.
@@ -63,6 +77,11 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | `GET /api/v0/shared/minecraft/maps/list` | Slugs of all published Minecraft maps |
 | `GET /api/v0/shared/minecraft/maps/{slug}/yaml` | Public metadata of a published map |
 | `GET /api/v0/shared/minecraft/maps/{slug}/zip` | `X-Accel-Redirect` response for a published map archive |
+| `GET /api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
+| `GET /api/v0/status/minecraft/servers/list` | Object containing slugs of all configured Minecraft servers |
+| `GET /api/v0/status/minecraft/servers/{slug}` | Status object for one configured server; an unknown slug returns a JSON `404` |
+
+Minecraft server statuses are objects with a `status` field: `{"status":"unknown"}` (before the first check), `{"status":"online"}`, `{"status":"offline"}`, or `{"status":"shutdown"}`. The list response is `{"servers":["slug", ...]}`. Errors use `{"error":"not_found","message":"..."}` (with corresponding codes `bad_request`, `method_not_allowed`, or `internal_error`). A configured server with slug `list` cannot be fetched at `/api/v0/status/minecraft/servers/list`, because that path is reserved for the list route.
 
 Clients (the website, bots) should take the base address of the API from their own configuration instead of hardcoding it.
 

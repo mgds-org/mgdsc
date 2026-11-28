@@ -126,6 +126,18 @@ mod tests {
         assert_eq!(config.resources.content_base_path, "data/content/");
         assert_eq!(config.resources.shared_base_path, "data/shared/");
         assert_eq!(config.resources.examples_base_path, "data/examples/");
+        assert_eq!(
+            config
+                .minecraft_servers_status_checker
+                .check_duration_in_seconds,
+            20
+        );
+        assert!(
+            config
+                .minecraft_servers_status_checker
+                .minecraft_server_to_check
+                .is_empty()
+        );
     }
 
     #[test]
@@ -148,6 +160,9 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
+minecraft_servers_status_checker:
+  checkDurationInSeconds: 20
+  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -158,9 +173,36 @@ resources:
 
     #[test]
     fn missing_resources_section_is_an_error() {
-        let error = parse("http:\n  port: 8080\n").unwrap_err();
+        let error = parse(
+            "http:\n  port: 8080\nminecraft_servers_status_checker:\n  checkDurationInSeconds: 20\n  minecraftServerToCheck: []\n",
+        )
+        .unwrap_err();
         assert!(matches!(error, ConfigError::Parse { .. }));
         assert!(error.to_string().contains("missing field `resources`"));
+    }
+
+    #[test]
+    fn missing_minecraft_servers_status_checker_section_is_an_error() {
+        let error = parse(
+            r#"
+http:
+  port: 8080
+resources:
+  maxCacheableSize: 1
+  staticBasePath: "s/"
+  contentBasePath: "c/"
+  sharedBasePath: "h/"
+  examplesBasePath: "e/"
+"#,
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, ConfigError::Parse { .. }));
+        assert!(
+            error
+                .to_string()
+                .contains("missing field `minecraft_servers_status_checker`")
+        );
     }
 
     #[test]
@@ -176,6 +218,9 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
+minecraft_servers_status_checker:
+  checkDurationInSeconds: 20
+  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -196,6 +241,9 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
+minecraft_servers_status_checker:
+  checkDurationInSeconds: 20
+  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -221,6 +269,9 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
+minecraft_servers_status_checker:
+  checkDurationInSeconds: 20
+  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -240,6 +291,9 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
+minecraft_servers_status_checker:
+  checkDurationInSeconds: 20
+  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -268,6 +322,13 @@ resources:
   contentBasePath: "/srv/content/"
   sharedBasePath: "/srv/shared/"
   examplesBasePath: "/srv/examples/"
+minecraft_servers_status_checker:
+  checkDurationInSeconds: 20
+  minecraftServerToCheck:
+    - host: "mc.example.net"
+      port: 25565
+      slug: server
+      must_work: true
 "#,
         )
         .unwrap();
@@ -278,5 +339,16 @@ resources:
         assert_eq!(config.http.port, 9090);
         assert_eq!(config.resources.max_cacheable_size, 42);
         assert_eq!(config.resources.static_base_path, "/srv/static/");
+        assert_eq!(
+            config
+                .minecraft_servers_status_checker
+                .minecraft_server_to_check,
+            [crate::config::MinecraftServerToCheck {
+                host: "mc.example.net".to_owned(),
+                port: 25565,
+                slug: "server".to_string(),
+                must_work: true,
+            }]
+        );
     }
 }

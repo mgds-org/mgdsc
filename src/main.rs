@@ -18,6 +18,7 @@ use crate::config::ConfigLoader;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
 use crate::domain::shared_content::minecraft_maps_zips::MinecraftMapsZips;
 use crate::http::init_http::init_http;
+use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
 
@@ -39,6 +40,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = ConfigLoader::new().load_from_env()?;
 
+    let minecraft_servers_status_checker =
+        MinecraftServerStatusChecker::new(config.minecraft_servers_status_checker);
+
     let roots = ResourceRoots::new(
         &config.resources.static_base_path,
         &config.resources.content_base_path,
@@ -53,7 +57,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let minecraft_maps_zips = Arc::new(MinecraftMapsZips::new(&roots.shared_root));
     let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
-    let svr = init_http(minecraft_maps_service, minecraft_maps_zips_service);
+    let svr = init_http(
+        minecraft_maps_service,
+        minecraft_maps_zips_service,
+        minecraft_servers_status_checker,
+    );
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.http.port)).await?;
     info!("Listening on http://{}", listener.local_addr()?);
     axum::serve(listener, svr).await?;

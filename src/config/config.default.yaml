@@ -10,3 +10,13 @@ resources:
   sharedBasePath: "data/shared/"
   # Change to /srv/mgdsc/data/examples/ on prod.
   examplesBasePath: "data/examples/"
+minecraft_servers_status_checker:
+  checkDurationInSeconds: 20
+  # Example:
+  # minecraftServerToCheck:
+  #   - slug: "survival"
+  #     host: "mc.example.com"
+  #     port: 25565
+  #     mustWork: true
+  minecraftServerToCheck: []
+
