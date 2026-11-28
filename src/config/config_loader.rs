@@ -129,7 +129,7 @@ mod tests {
         assert_eq!(
             config
                 .minecraft_servers_status_checker
-                .check_duration_in_second,
+                .check_duration_in_seconds,
             20
         );
         assert!(
@@ -327,6 +327,8 @@ minecraft_servers_status_checker:
   minecraftServerToCheck:
     - host: "mc.example.net"
       port: 25565
+      slug: server
+      must_work: true
 "#,
         )
         .unwrap();
@@ -344,6 +346,8 @@ minecraft_servers_status_checker:
             [crate::config::MinecraftServerToCheck {
                 host: "mc.example.net".to_owned(),
                 port: 25565,
+                slug: "server".to_string(),
+                must_work: true,
             }]
         );
     }
