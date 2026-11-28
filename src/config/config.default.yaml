@@ -10,3 +10,6 @@ resources:
   sharedBasePath: "data/shared/"
   # Change to /srv/mgdsc/data/examples/ on prod.
   examplesBasePath: "data/examples/"
+minecraft_servers_status_checker:
+  checkDurationInSecond: 20
+  minecraftServerToCheck: []
