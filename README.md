@@ -73,6 +73,7 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/v0/health` | Liveness check, returns `{"health":"ok"}` |
+| `GET /api/v0/status` | Same with Health |
 | `GET /api/v0/version` | Reports the running version of the server |
 | `GET /api/v0/shared/minecraft/maps/list` | Slugs of all published Minecraft maps |
 | `GET /api/v0/shared/minecraft/maps/{slug}/yaml` | Public metadata of a published map |
