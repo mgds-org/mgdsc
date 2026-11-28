@@ -52,6 +52,20 @@ On startup the server listens on `http://127.0.0.1:8080`, using the config embed
 
 The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: templates and assets unpacked into `data/static/` are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
 
+## Minecraft server emulator
+
+`minecraft_server_emulator.rs` is a small standalone TCP emulator for local development.
+Use for check/tests `minecraft_server_checker`.
+
+Compile and run it directly with `rustc`:
+
+```bash
+rustc minecraft_server_emulator.rs -o minecraft_server_emulator
+./minecraft_server_emulator 25565
+```
+
+The port must be a number from `0` to `65535`. Port `0` lets the operating system choose an available port; the emulator prints the address it bound to.
+
 ## API
 
 All data is served by the API, which is versioned: the current version is `v0`, under `/api/v0`.
