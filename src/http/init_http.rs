@@ -9,12 +9,12 @@ use axum::{
 };
 use tower_http::catch_panic::CatchPanicLayer;
 
-use crate::http::error::ApiError;
 use crate::http::handles::api_v0_shared_minecraft_maps_zip::ApiV0SharedMinecraftMapsZipHandlerState;
 use crate::http::handles::{
     api_v0_health, api_v0_shared_minecraft_maps_list, api_v0_shared_minecraft_maps_yaml,
     api_v0_shared_minecraft_maps_zip, api_v0_status_minecraft_servers, api_v0_version,
 };
+use crate::http::{error::ApiError, handles::api_v0_status};
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
@@ -27,7 +27,7 @@ pub fn init_http(
 ) -> Router {
     let maps_router = Router::new()
         .route("/api/v0/health", get(api_v0_health::api_v0_health))
-        .route("/api/v0/status", get(api_v0_health::api_v0_health))
+        .route("/api/v0/status", get(api_v0_status::api_v0_status))
         .route("/api/v0/version", get(api_v0_version::api_v0_version))
         .route(
             "/api/v0/shared/minecraft/maps/list",
