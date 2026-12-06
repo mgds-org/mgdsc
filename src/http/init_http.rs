@@ -11,10 +11,15 @@ use tower_http::catch_panic::CatchPanicLayer;
 
 use crate::http::handles::api_v0_shared_minecraft_maps_zip::ApiV0SharedMinecraftMapsZipHandlerState;
 use crate::http::handles::{
-    api_v0_health, api_v0_shared_minecraft_maps_list, api_v0_shared_minecraft_maps_yaml,
-    api_v0_shared_minecraft_maps_zip, api_v0_status_minecraft_servers, api_v0_version,
+    api_v0_discord_roles_guild_categories, api_v0_discord_roles_guild_category_roles,
+    api_v0_discord_roles_guilds, api_v0_health, api_v0_shared_minecraft_maps_list,
+    api_v0_shared_minecraft_maps_yaml, api_v0_shared_minecraft_maps_zip,
+    api_v0_status_minecraft_servers, api_v0_version,
 };
 use crate::http::{error::ApiError, handles::api_v0_status};
+use crate::services::discord_roles::discord_roles_service::{
+    DiscordRolesService, DiscordRolesServiceInfoProvider,
+};
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
@@ -24,11 +29,14 @@ pub fn init_http(
     minecraft_maps_service: Arc<MinecraftMapsService>,
     minecraft_maps_zips_service: Arc<MinecraftMapsZipsService>,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
+    discord_roles_service: Option<DiscordRolesService>,
 ) -> Router {
-    let maps_router = Router::new()
+    let utils_router = Router::new()
         .route("/api/v0/health", get(api_v0_health::api_v0_health))
         .route("/api/v0/status", get(api_v0_status::api_v0_status))
-        .route("/api/v0/version", get(api_v0_version::api_v0_version))
+        .route("/api/v0/version", get(api_v0_version::api_v0_version));
+
+    let maps_router = Router::new()
         .route(
             "/api/v0/shared/minecraft/maps/list",
             get(api_v0_shared_minecraft_maps_list::api_v0_shared_minecraft_maps_list),
@@ -64,9 +72,31 @@ pub fn init_http(
         )
         .with_state(minecraft_server_status_checker);
 
-    maps_router
+    let mut router = utils_router
+        .merge(maps_router)
         .merge(zip_router)
-        .merge(minecraft_status_router)
+        .merge(minecraft_status_router);
+
+    if let Some(service) = discord_roles_service {
+        let state: Arc<dyn DiscordRolesServiceInfoProvider + Send + Sync> = Arc::new(service);
+        let discord_roles_router = Router::new()
+            .route(
+                "/api/v0/discord/roles/guilds",
+                get(api_v0_discord_roles_guilds::api_v0_discord_roles_guilds),
+            )
+            .route(
+                "/api/v0/discord/roles/guilds/{guild_name}/categories",
+                get(api_v0_discord_roles_guild_categories::api_v0_discord_roles_guild_categories),
+            )
+            .route(
+                "/api/v0/discord/roles/guilds/{guild_name}/categories/{category_name}/roles",
+                get(api_v0_discord_roles_guild_category_roles::api_v0_discord_roles_guild_category_roles),
+            )
+            .with_state(state);
+        router = router.merge(discord_roles_router);
+    }
+
+    router
         .fallback(|| async { ApiError::NotFound("route not found".to_owned()) })
         .method_not_allowed_fallback(|| async {
             ApiError::MethodNotAllowed("method not allowed".to_owned())
@@ -122,20 +152,19 @@ mod tests {
         Router,
         body::Body,
         http::{Request, header::CONTENT_TYPE},
-        routing::get,
     };
     use tower::ServiceExt;
 
+    use super::{DiscordRolesService, MinecraftMapsService, MinecraftMapsZipsService, init_http};
     use crate::{
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
-        http::{
-            error::ApiError,
-            handles::api_v0_status_minecraft_servers::api_v0_status_minecraft_server,
+        domain::shared_content::{
+            minecraft_maps::MinecraftMaps, minecraft_maps_zips::MinecraftMapsZips,
         },
         services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
     };
 
-    fn router() -> Router {
+    fn router(discord_roles: Option<DiscordRolesService>) -> Router {
         let checker = MinecraftServerStatusChecker::new(ConfigMinecraftServersStatusChecker {
             check_duration_in_seconds: 60,
             minecraft_server_to_check: vec![MinecraftServerToCheck {
@@ -146,20 +175,18 @@ mod tests {
             }],
         });
 
-        Router::new()
-            .route(
-                "/api/v0/status/minecraft/servers/{slug}",
-                get(api_v0_status_minecraft_server),
-            )
-            .with_state(Arc::clone(&checker))
-            .fallback(|| async { ApiError::NotFound("route not found".into()) })
-            .method_not_allowed_fallback(|| async {
-                ApiError::MethodNotAllowed("method not allowed".into())
-            })
+        init_http(
+            Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new("")))),
+            Arc::new(MinecraftMapsZipsService::new(Arc::new(
+                MinecraftMapsZips::new(""),
+            ))),
+            checker,
+            discord_roles,
+        )
     }
 
-    async fn request(path: &str, method: &str) -> (u16, String, serde_json::Value) {
-        let response = router()
+    async fn request(router: Router, path: &str, method: &str) -> (u16, String, serde_json::Value) {
+        let response = router
             .oneshot(
                 Request::builder()
                     .method(method)
@@ -184,9 +211,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn utility_routes_are_available_without_discord() {
+        let router = router(None);
+        for (path, expected) in [
+            ("/api/v0/health", serde_json::json!({"health":"ok"})),
+            ("/api/v0/status", serde_json::json!({"status":"ok"})),
+            (
+                "/api/v0/version",
+                serde_json::json!({"version":crate::build_info::version()}),
+            ),
+        ] {
+            let (status, _, body) = request(router.clone(), path, "GET").await;
+            assert_eq!(status, 200, "{path}");
+            assert_eq!(body, expected, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn discord_roles_routes_require_discord_roles_service() {
+        let service =
+            DiscordRolesService::new(Default::default(), serenity::http::Http::new("test-token"))
+                .await
+                .unwrap();
+        let disabled_router = router(None);
+        let enabled_router = router(Some(service));
+
+        for path in [
+            "/api/v0/discord/roles/guilds",
+            "/api/v0/discord/roles/guilds/missing/categories",
+            "/api/v0/discord/roles/guilds/missing/categories/games/roles",
+        ] {
+            let (status, _, body) = request(disabled_router.clone(), path, "GET").await;
+            assert_eq!(status, 404, "{path}");
+            assert_eq!(body["error"], "not_found", "{path}");
+
+            let (status, _, body) = request(enabled_router.clone(), path, "GET").await;
+            assert_eq!(status, 200, "{path}");
+            assert_eq!(body, serde_json::json!([]), "{path}");
+        }
+    }
+
+    #[tokio::test]
     async fn returns_status_as_json_object() {
-        let (status, content_type, body) =
-            request("/api/v0/status/minecraft/servers/alpha", "GET").await;
+        let (status, content_type, body) = request(
+            router(None),
+            "/api/v0/status/minecraft/servers/alpha",
+            "GET",
+        )
+        .await;
         assert_eq!(status, 200);
         assert!(content_type.starts_with("application/json"));
         assert_eq!(body, serde_json::json!({"status":"unknown"}));
@@ -194,8 +266,12 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_slug_is_json_not_found() {
-        let (status, content_type, body) =
-            request("/api/v0/status/minecraft/servers/missing", "GET").await;
+        let (status, content_type, body) = request(
+            router(None),
+            "/api/v0/status/minecraft/servers/missing",
+            "GET",
+        )
+        .await;
         assert_eq!(status, 404);
         assert!(content_type.starts_with("application/json"));
         assert_eq!(
@@ -206,7 +282,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_route_is_json_not_found() {
-        let (status, content_type, body) = request("/does-not-exist", "GET").await;
+        let (status, content_type, body) = request(router(None), "/does-not-exist", "GET").await;
         assert_eq!(status, 404);
         assert!(content_type.starts_with("application/json"));
         assert_eq!(
@@ -217,8 +293,12 @@ mod tests {
 
     #[tokio::test]
     async fn wrong_method_is_json_method_not_allowed() {
-        let (status, content_type, body) =
-            request("/api/v0/status/minecraft/servers/alpha", "POST").await;
+        let (status, content_type, body) = request(
+            router(None),
+            "/api/v0/status/minecraft/servers/alpha",
+            "POST",
+        )
+        .await;
         assert_eq!(status, 405);
         assert!(content_type.starts_with("application/json"));
         assert_eq!(

@@ -18,6 +18,7 @@ use crate::config::ConfigLoader;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
 use crate::domain::shared_content::minecraft_maps_zips::MinecraftMapsZips;
 use crate::http::init_http::init_http;
+use crate::services::discord_roles::discord_roles_service::DiscordRolesService;
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
@@ -59,6 +60,24 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let minecraft_servers_status_checker =
         MinecraftServerStatusChecker::new(config.minecraft_servers_status_checker);
 
+    let discord_roles_service = if config.discord_roles.guilds.is_empty() {
+        None
+    } else {
+        let bot_token = config
+            .discord_roles
+            .bot_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
+            .ok_or("discord_roles.botToken is required when Discord guilds are configured")?;
+        let http = serenity::http::Http::new(bot_token);
+        Some(
+            DiscordRolesService::new(config.discord_roles.into(), http)
+                .await
+                .map_err(|error| error as Box<dyn std::error::Error>)?,
+        )
+    };
+
     let roots = ResourceRoots::new(
         &config.resources.static_base_path,
         &config.resources.content_base_path,
@@ -77,6 +96,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         minecraft_maps_service,
         minecraft_maps_zips_service,
         minecraft_servers_status_checker,
+        discord_roles_service,
     );
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.http.port)).await?;
     info!("Listening on http://{}", listener.local_addr()?);
