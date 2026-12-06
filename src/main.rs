@@ -71,7 +71,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .filter(|token| !token.is_empty())
             .ok_or("discord_roles.botToken is required when Discord guilds are configured")?;
         let http = serenity::http::Http::new(bot_token);
-        Some(DiscordRolesService::new(config.discord_roles.into(), http).await?)
+        Some(
+            DiscordRolesService::new(config.discord_roles.into(), http)
+                .await
+                .map_err(|error| error as Box<dyn std::error::Error>)?,
+        )
     };
 
     let roots = ResourceRoots::new(

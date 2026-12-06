@@ -59,7 +59,7 @@ impl DiscordRolesService {
     pub async fn new(
         guilds_build_config: HashMap<GuildName, GuildRoles>,
         serenity: Http,
-    ) -> Result<Self, FilterError> {
+    ) -> Result<Self, Box<FilterError>> {
         let service = Self {
             guilds_build_config,
             guilds_roles_index: RwLock::new(HashMap::new()),
