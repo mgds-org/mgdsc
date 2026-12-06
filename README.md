@@ -30,6 +30,22 @@ The website and the bot never keep their own copy of the data. Both read it from
 
 ## Build and run
 
+### GitHub Releases
+
+After you publish a release or pre-release in GitHub, Actions builds the tagged commit and adds these archives to the release's **Assets** once all builds finish.
+
+| Platform | x86-64 | ARM64 |
+|---|---|---|
+| Linux | `mgdsc-linux-x86_64.tar.gz` | `mgdsc-linux-arm64.tar.gz` |
+| macOS | `mgdsc-macos-x86_64.tar.gz` | `mgdsc-macos-arm64.tar.gz` |
+| Windows | `mgdsc-windows-x86_64.zip` | `mgdsc-windows-arm64.zip` |
+
+Extract the archive and run `./mgdsc` on Linux or macOS, or `.\mgdsc.exe` in PowerShell on Windows. The Linux binaries are statically linked with musl. The release tag is embedded as the server version.
+
+The tagged commit must contain `.github/workflows/release.yml`. This workflow requires releases that allow adding assets after publication.
+
+### Build from source
+
 Run the server in development mode:
 
 ```bash
