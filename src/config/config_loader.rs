@@ -26,9 +26,9 @@ pub const DEFAULT_CONFIG: &str = include_str!("config.default.yaml");
 ///    is read from disk.
 /// 2. Otherwise the embedded [`DEFAULT_CONFIG`] is used.
 ///
-/// Deserialization is strict: missing sections, missing fields and unknown
-/// fields are errors, so a typo cannot silently fall back to a default port or
-/// root. A file that exists but cannot be read is an error, not a fallback.
+/// Deserialization rejects missing required fields and unknown fields, so a
+/// typo cannot silently fall back to a default port or root. A file that exists
+/// but cannot be read is an error, not a fallback.
 ///
 /// # Example
 ///
@@ -109,6 +109,9 @@ impl ConfigLoader {
 mod tests {
     use std::path::PathBuf;
 
+    use mgdsl_discord_roles::DiscordRolesFilterMethod;
+    use serenity::model::id::{GuildId, RoleId};
+
     use super::{ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SOURCE};
     use crate::config::error::ConfigError;
 
@@ -138,6 +141,75 @@ mod tests {
                 .minecraft_server_to_check
                 .is_empty()
         );
+        assert!(config.discord_roles.guilds.is_empty());
+        assert!(config.discord_roles.bot_token.is_none());
+    }
+
+    #[test]
+    fn parses_discord_guilds_and_converts_both_category_filters() {
+        let base = DEFAULT_CONFIG.split_once("discord_roles:").unwrap().0;
+        let config = parse(&format!(
+            "{base}discord_roles:
+  botToken: 'test-token'
+  guilds:
+    mgds:
+      guildId: '123'
+      categories:
+        games:
+          method: prefix
+          prefix: 'Game: '
+        regions:
+          method: divisiveRoles
+          startRoleId: 456
+          endRoleId: '789'
+"
+        ))
+        .unwrap();
+
+        assert_eq!(
+            config.discord_roles.bot_token.as_deref(),
+            Some("test-token")
+        );
+        assert!(!format!("{config:?}").contains("test-token"));
+
+        let guild = &config.discord_roles.guilds["mgds"];
+        assert_eq!(guild.guild_id, GuildId::new(123));
+        assert!(matches!(
+            DiscordRolesFilterMethod::from(guild.categories["games"].clone()),
+            DiscordRolesFilterMethod::Prefix(prefix) if prefix == "Game: "
+        ));
+        assert!(matches!(
+            DiscordRolesFilterMethod::from(guild.categories["regions"].clone()),
+            DiscordRolesFilterMethod::DivisiveRoles { start_role_id, end_role_id }
+                if start_role_id == RoleId::new(456) && end_role_id == RoleId::new(789)
+        ));
+
+        let guilds = std::collections::HashMap::from(config.discord_roles);
+        assert!(guilds.contains_key("mgds"));
+    }
+
+    #[test]
+    fn rejects_unknown_discord_filter_fields_and_invalid_ids() {
+        let base = DEFAULT_CONFIG.split_once("discord_roles:").unwrap().0;
+        for (guild_id, extra, expected) in [
+            ("123", "\n          typo: true", "unknown field"),
+            ("0", "", "invalid value"),
+        ] {
+            let error = parse(&format!(
+                "{base}discord_roles:
+  guilds:
+    mgds:
+      guildId: {guild_id}
+      categories:
+        games:
+          method: prefix
+          prefix: 'Game: '{extra}
+"
+            ))
+            .unwrap_err();
+            assert!(matches!(error, ConfigError::Parse { .. }));
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     #[test]
@@ -339,6 +411,7 @@ minecraft_servers_status_checker:
         assert_eq!(config.http.port, 9090);
         assert_eq!(config.resources.max_cacheable_size, 42);
         assert_eq!(config.resources.static_base_path, "/srv/static/");
+        assert!(config.discord_roles.guilds.is_empty());
         assert_eq!(
             config
                 .minecraft_servers_status_checker
