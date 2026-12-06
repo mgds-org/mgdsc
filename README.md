@@ -10,8 +10,8 @@ The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](ht
 | --- | --- |
 | **mgdsc** (this repository) | The core: the single source of truth, available only through the API |
 | **mgdsw** | The website: a client for the mgdsc API |
-| **mgdsb_minecraft_status** (in the future) | Discord bot: shows the information from the mgdsc API in a channel |
-| **mgdsb_role_chooser** | Standalone role selection bot: does not depend on mgdsc |
+| **mgds_minecraft_status** (in the future) | Discord bot: shows the information from the mgdsc API in a channel |
+| **mgds_role_chooser** | Standalone role selection bot: does not depend on mgdsc |
 
 The website and the bot never keep their own copy of the data. Both read it from mgdsc, so they cannot get out of sync.
 
@@ -29,6 +29,22 @@ The website and the bot never keep their own copy of the data. Both read it from
 - Bash, only if you want to use `cleanup.sh`.
 
 ## Build and run
+
+### GitHub Releases
+
+After you publish a release or pre-release in GitHub, Actions builds the tagged commit and adds these archives to the release's **Assets** once all builds finish.
+
+| Platform | x86-64 | ARM64 |
+|---|---|---|
+| Linux | `mgdsc-linux-x86_64.tar.gz` | `mgdsc-linux-arm64.tar.gz` |
+| macOS | `mgdsc-macos-x86_64.tar.gz` | `mgdsc-macos-arm64.tar.gz` |
+| Windows | `mgdsc-windows-x86_64.zip` | `mgdsc-windows-arm64.zip` |
+
+Extract the archive and run `./mgdsc` on Linux or macOS, or `.\mgdsc.exe` in PowerShell on Windows. The Linux binaries are statically linked with musl. The release tag is embedded as the server version.
+
+The tagged commit must contain `.github/workflows/release.yml`. This workflow requires releases that allow adding assets after publication.
+
+### Build from source
 
 Run the server in development mode:
 
@@ -51,26 +67,6 @@ The binary is written to `target/release/mgdsc` (or `target/debug/mgdsc` for a d
 On startup the server listens on `http://127.0.0.1:8080`, using the config embedded in the binary (`src/config/config.default.yaml`). To use another file, set `MGDSC_CONFIG` to its path; if the file does not exist, the embedded defaults are used again. The config sets the HTTP port and the static, content, shared and examples roots. The host is fixed to the loopback interface, so the server is meant to run behind a reverse proxy such as nginx.
 
 The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: templates and assets unpacked into `data/static/` are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
-
-## Discord bots
-
-The core starts without a Discord bot when `discord_roles.guilds` is empty. To enable Discord role indexing, install one bot on every server listed in `discord_roles.guilds`. The core uses the same bot token to fetch roles from all configured servers at startup.
-
-1. In the Discord Developer Portal, open **Installation** and enable **Guild Install**. Add the `bot` scope and leave **Permissions** empty (`permissions=0`). [Discord installation guide](https://docs.discord.com/developers/quick-start/getting-started#configuring-default-install-settings)
-2. Install the bot on each configured server. Reading the role list requires neither **Manage Roles** nor **Administrator**. Leave **Privileged Gateway Intents** disabled for this bot. [Get Guild Roles](https://docs.discord.com/developers/resources/guild#get-guild-roles) · [Gateway Intents](https://docs.discord.com/developers/events/gateway#privileged-intents)
-3. Copy [the default config](src/config/config.default.yaml) to a private file, point `MGDSC_CONFIG` to that file, and fill in `discord_roles`. Keep the file containing the real token out of version control.
-
-```yaml
-discord_roles:
-  botToken: "your-discord-bot-token"
-  guilds:
-    mgds:
-      guildId: "123456789012345678"
-      categories:
-        games:
-          method: prefix
-          prefix: "Game: "
-```
 
 ## Minecraft server emulator
 
