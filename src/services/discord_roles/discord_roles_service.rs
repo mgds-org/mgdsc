@@ -175,7 +175,7 @@ impl DiscordRolesServiceInfoProvider for DiscordRolesService {
                     .map(|roles| roles.values().cloned().collect())
             })
             .unwrap_or_default()
-    }    
+    }
 }
 
 #[cfg(test)]
