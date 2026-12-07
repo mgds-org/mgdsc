@@ -13,6 +13,7 @@ use crate::services::discord_roles::discord_roles_service::{CategoryName, GuildN
 pub struct ConfigDiscordRoles {
     pub bot_token: Option<String>,
     pub guilds: HashMap<GuildName, ConfigDiscordGuildRoles>,
+    pub check_duration_in_seconds: u64,
 }
 
 impl fmt::Debug for ConfigDiscordRoles {

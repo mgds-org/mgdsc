@@ -60,6 +60,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let minecraft_servers_status_checker =
         MinecraftServerStatusChecker::new(config.minecraft_servers_status_checker);
 
+    let discord_roles_check_duration = config.discord_roles.check_duration_in_seconds;
+
     let discord_roles_service = if config.discord_roles.guilds.is_empty() {
         None
     } else {
@@ -72,9 +74,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("discord_roles.botToken is required when Discord guilds are configured")?;
         let http = serenity::http::Http::new(bot_token);
         Some(
-            DiscordRolesService::new(config.discord_roles.into(), http)
-                .await
-                .map_err(|error| error as Box<dyn std::error::Error>)?,
+            DiscordRolesService::new(
+                config.discord_roles.into(),
+                http,
+                discord_roles_check_duration,
+            )
+            .await
+            .map_err(|error| error as Box<dyn std::error::Error>)?,
         )
     };
 
