@@ -20,6 +20,7 @@ minecraft_servers_status_checker:
   #     mustWork: true
   minecraftServerToCheck: []
 discord_roles:
+  checkDurationInSeconds: 120
   # Set this in the external config selected by MGDSC_CONFIG.
   # botToken: "your-discord-bot-token"
   # Example:

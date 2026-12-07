@@ -229,10 +229,13 @@ mod tests {
 
     #[tokio::test]
     async fn discord_roles_routes_require_discord_roles_service() {
-        let service =
-            DiscordRolesService::new(Default::default(), serenity::http::Http::new("test-token"))
-                .await
-                .unwrap();
+        let service = DiscordRolesService::new(
+            Default::default(),
+            serenity::http::Http::new("test-token"),
+            1200,
+        )
+        .await
+        .unwrap();
         let disabled_router = router(None);
         let enabled_router = router(Some(service));
 

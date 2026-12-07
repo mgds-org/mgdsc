@@ -1,5 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+use tokio::time;
+use tracing::{debug, error, info, warn};
 
 use mgdsl_discord_roles::{DiscordRolesFilterMethod, FilterError, MgdslDiscordRoles};
 use serenity::{
@@ -10,7 +13,6 @@ use serenity::{
     },
 };
 use tokio::sync::Mutex;
-use tracing::info;
 
 /// The configured server name, such as `mgds`.
 pub type GuildName = String;
@@ -32,6 +34,8 @@ pub trait DiscordRolesServiceInternal {
     /// Fetches each guild's roles once and publishes the new index after all guilds
     /// have been fetched and filtered. A failed refresh leaves the previous index available.
     fn rebuild_roles_info(&self) -> impl Future<Output = Result<(), FilterError>> + Send;
+
+    fn start_thread_for_rebuild_index(self: Arc<Self>);
 }
 
 pub struct GuildRoles {
@@ -53,18 +57,21 @@ pub struct DiscordRolesService {
     guilds_roles_index: RwLock<HashMap<GuildName, Arc<GuildRolesIndex>>>,
     rebuild_lock: Mutex<()>,
     serenity: Http,
+    check_duration: u64,
 }
 
 impl DiscordRolesService {
     pub async fn new(
         guilds_build_config: HashMap<GuildName, GuildRoles>,
         serenity: Http,
+        check_duration: u64,
     ) -> Result<Self, Box<FilterError>> {
         let service = Self {
             guilds_build_config,
             guilds_roles_index: RwLock::new(HashMap::new()),
             rebuild_lock: Mutex::new(()),
             serenity,
+            check_duration,
         };
 
         service.rebuild_roles_info().await?;
@@ -83,10 +90,9 @@ impl DiscordRolesService {
 
 impl DiscordRolesServiceInternal for DiscordRolesService {
     async fn rebuild_roles_info(&self) -> Result<(), FilterError> {
-        info!("Start rebuilding discord guild roles index");
-
         // Hold the lock for the entire rebuild so another rebuild cannot start in parallel.
         let _guard = self.rebuild_lock.lock().await;
+        let started = Instant::now();
 
         // Preallocate the replacement index for all configured guilds to avoid growing it in the loop.
         let mut index = HashMap::with_capacity(self.guilds_build_config.len());
@@ -98,18 +104,12 @@ impl DiscordRolesServiceInternal for DiscordRolesService {
                 .guild_id
                 .roles(&self.serenity)
                 .await
-                .inspect_err(|err| {
-                    tracing::error!(
-                        %guild_name,
-                        guild_id = %config.guild_id,
-                        error = %err,
-                        "Failed to fetch Discord roles"
-                    );
-                })
                 .map_err(FilterError::Serenity)?;
 
             // Filter the roles by the configured categories.
-            let categories = config.filter.filter_roles(&roles)?;
+            let categories = config.filter.filter_roles(&roles).inspect_err(|err| {
+                warn!(%guild_name, guild_id = %config.guild_id, error = %err, "Failed to filter Discord roles");
+            })?;
 
             // Index the roles in each category by role ID.
             let mut guild_index = HashMap::new();
@@ -133,7 +133,31 @@ impl DiscordRolesServiceInternal for DiscordRolesService {
 
             *guard = index;
         }
+        debug!(
+            guilds = self.guilds_build_config.len(),
+            elapsed_ms = started.elapsed().as_millis(),
+            "Discord roles index rebuilt"
+        );
         Ok(())
+    }
+
+    fn start_thread_for_rebuild_index(self: Arc<Self>) {
+        let check_duration = self.check_duration;
+
+        tokio::spawn(async move {
+            info!(
+                interval_seconds = check_duration,
+                "Discord roles index rebuild task started"
+            );
+
+            let mut interval = time::interval(Duration::from_secs(check_duration));
+            loop {
+                interval.tick().await;
+                if let Err(err) = self.rebuild_roles_info().await {
+                    error!(error = %err, "Failed to rebuild Discord roles index; keeping previous index");
+                }
+            }
+        });
     }
 }
 
@@ -239,7 +263,7 @@ mod tests {
                 ),
             ),
         ]);
-        let service = DiscordRolesService::new(guilds, http).await.unwrap();
+        let service = DiscordRolesService::new(guilds, http, 1200).await.unwrap();
 
         let first = service.guild_roles("first").unwrap();
         let second = service.guild_roles("second").unwrap();

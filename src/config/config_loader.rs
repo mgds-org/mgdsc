@@ -150,6 +150,7 @@ mod tests {
         let base = DEFAULT_CONFIG.split_once("discord_roles:").unwrap().0;
         let config = parse(&format!(
             "{base}discord_roles:
+  checkDurationInSeconds: 120
   botToken: 'test-token'
   guilds:
     mgds:
