@@ -98,7 +98,7 @@ impl DiscordRolesService {
         });
     }
 
-    async fn rebuild_roles_info(&self) -> Result<(), FilterError> {
+    async fn rebuild_roles_info(&self) -> Result<(), Box<FilterError>> {
         // Hold the lock for the entire rebuild so another rebuild cannot start in parallel.
         let _guard = self.rebuild_lock.lock().await;
         let started = Instant::now();
@@ -268,8 +268,8 @@ mod tests {
 
         remove_separator.store(true, Ordering::Relaxed);
         assert!(matches!(
-            service.rebuild_roles_info().await,
-            Err(FilterError::MissingSeparator { .. })
+            *service.rebuild_roles_info().await.unwrap_err(),
+            FilterError::MissingSeparator { .. }
         ));
         assert!(Arc::ptr_eq(&first, &service.guild_roles("first").unwrap()));
         assert!(Arc::ptr_eq(
