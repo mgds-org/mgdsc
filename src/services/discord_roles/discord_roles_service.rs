@@ -30,14 +30,6 @@ pub trait DiscordRolesServiceInfoProvider {
     fn guild_role_categories_roles(&self, guild_name: &str, category_name: &str) -> Vec<Role>;
 }
 
-pub trait DiscordRolesServiceInternal {
-    /// Fetches each guild's roles once and publishes the new index after all guilds
-    /// have been fetched and filtered. A failed refresh leaves the previous index available.
-    fn rebuild_roles_info(&self) -> impl Future<Output = Result<(), FilterError>> + Send;
-
-    fn start_thread_for_rebuild_index(self: Arc<Self>);
-}
-
 pub struct GuildRoles {
     guild_id: GuildId,
     filter: MgdslDiscordRoles,
@@ -86,10 +78,27 @@ impl DiscordRolesService {
             .get(guild_name)
             .cloned()
     }
-}
 
-impl DiscordRolesServiceInternal for DiscordRolesService {
-    async fn rebuild_roles_info(&self) -> Result<(), FilterError> {
+    fn start_thread_for_rebuild_index(self: Arc<Self>) {
+        let check_duration = self.check_duration;
+
+        tokio::spawn(async move {
+            info!(
+                interval_seconds = check_duration,
+                "Discord roles index rebuild task started"
+            );
+
+            let mut interval = time::interval(Duration::from_secs(check_duration));
+            loop {
+                interval.tick().await;
+                if let Err(err) = self.rebuild_roles_info().await {
+                    error!(error = %err, "Failed to rebuild Discord roles index; keeping previous index");
+                }
+            }
+        });
+    }
+
+    async fn rebuild_roles_info(&self) -> Result<(), Box<FilterError>> {
         // Hold the lock for the entire rebuild so another rebuild cannot start in parallel.
         let _guard = self.rebuild_lock.lock().await;
         let started = Instant::now();
@@ -139,25 +148,6 @@ impl DiscordRolesServiceInternal for DiscordRolesService {
             "Discord roles index rebuilt"
         );
         Ok(())
-    }
-
-    fn start_thread_for_rebuild_index(self: Arc<Self>) {
-        let check_duration = self.check_duration;
-
-        tokio::spawn(async move {
-            info!(
-                interval_seconds = check_duration,
-                "Discord roles index rebuild task started"
-            );
-
-            let mut interval = time::interval(Duration::from_secs(check_duration));
-            loop {
-                interval.tick().await;
-                if let Err(err) = self.rebuild_roles_info().await {
-                    error!(error = %err, "Failed to rebuild Discord roles index; keeping previous index");
-                }
-            }
-        });
     }
 }
 
@@ -278,8 +268,8 @@ mod tests {
 
         remove_separator.store(true, Ordering::Relaxed);
         assert!(matches!(
-            service.rebuild_roles_info().await,
-            Err(FilterError::MissingSeparator { .. })
+            *service.rebuild_roles_info().await.unwrap_err(),
+            FilterError::MissingSeparator { .. }
         ));
         assert!(Arc::ptr_eq(&first, &service.guild_roles("first").unwrap()));
         assert!(Arc::ptr_eq(
