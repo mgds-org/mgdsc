@@ -32,7 +32,6 @@ pub struct MinecraftServerStatusChecker {
 }
 
 impl MinecraftServerStatusCheckerInfoProvider for MinecraftServerStatusChecker {
-    
     fn get_status_by_slug(&self, slug: &str) -> Option<MinecraftServerStatus> {
         self.server_stats_index.read().unwrap().get(slug).copied()
     }
@@ -93,44 +92,45 @@ impl MinecraftServerStatusChecker {
     async fn rebuild_statues_index(&self) {
         let _guard = self.rebuild_lock.lock().await;
 
-         let servers: Vec<(String, String, u16, bool)> = self
-                    .config
-                    .minecraft_server_to_check
-                    .iter()
-                    .map(|server| {
-                        (
-                            server.slug.clone(),
-                            server.host.clone(),
-                            server.port,
-                            server.must_work,
-                        )
-                    })
-                    .collect();
+        let servers: Vec<(String, String, u16, bool)> = self
+            .config
+            .minecraft_server_to_check
+            .iter()
+            .map(|server| {
+                (
+                    server.slug.clone(),
+                    server.host.clone(),
+                    server.port,
+                    server.must_work,
+                )
+            })
+            .collect();
 
-                for (slug, host, port, must_work) in servers {
-                    let online = self.check_server_status(&host, port).await;
-                    let previous = self.server_stats_index.read().unwrap().get(&slug).copied();
+        for (slug, host, port, must_work) in servers {
+            let online = self.check_server_status(&host, port).await;
+            let previous = self.server_stats_index.read().unwrap().get(&slug).copied();
 
-                    let status = if online {
-                        info!("Minecraft server {} is online", slug);
-                        MinecraftServerStatus::Online {}
-                    } else if previous == Some(MinecraftServerStatus::Shutdown {}) {
-                        MinecraftServerStatus::Shutdown {}
-                    } else {
-                        if previous != Some(MinecraftServerStatus::Offline {}) && must_work {
-                            warn!(
-                                "Minecraft server {} ({}:{}) is offline but must work",
-                                slug, host, port
-                            );
-                        }
-                        MinecraftServerStatus::Offline {}
-                    };
-
-                    self.server_stats_index.write().unwrap().insert(slug, status);
+            let status = if online {
+                info!("Minecraft server {} is online", slug);
+                MinecraftServerStatus::Online {}
+            } else if previous == Some(MinecraftServerStatus::Shutdown {}) {
+                MinecraftServerStatus::Shutdown {}
+            } else {
+                if previous != Some(MinecraftServerStatus::Offline {}) && must_work {
+                    warn!(
+                        "Minecraft server {} ({}:{}) is offline but must work",
+                        slug, host, port
+                    );
                 }
-            
-    }
+                MinecraftServerStatus::Offline {}
+            };
 
+            self.server_stats_index
+                .write()
+                .unwrap()
+                .insert(slug, status);
+        }
+    }
 
     fn start_thread_for_check(self: Arc<Self>) {
         let check_duration = self.config.check_duration_in_seconds;

@@ -6,9 +6,10 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::{http::error::ApiError, services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusCheckerInfoProvider};
-use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::{
-    MinecraftServerStatus,
+use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatus;
+use crate::{
+    http::error::ApiError,
+    services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusCheckerInfoProvider,
 };
 
 /// `GET /api/v0/status/minecraft/servers/{slug}`
