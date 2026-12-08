@@ -1,14 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
 use tokio::sync::Mutex;
 
 use serde::Serialize;
 use tokio::net::TcpStream;
-use tokio::time;
 use tracing::{debug, info, warn};
 
 use crate::config::ConfigMinecraftServersStatusChecker;
+use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
 
 pub trait MinecraftServerStatusCheckerInfoProvider: Send + Sync {
     fn get_status_by_slug(&self, slug: &str) -> Option<MinecraftServerStatus>;
@@ -49,6 +48,19 @@ impl MinecraftServerStatusCheckerInfoProvider for MinecraftServerStatusChecker {
     }
 }
 
+impl IndexRebuildable for MinecraftServerStatusChecker {
+    fn rebuild_index(&self) -> RebuildFuture<'_> {
+        Box::pin(async move {
+            self.rebuild_statues_index().await;
+            Ok(())
+        })
+    }
+
+    fn rebuild_index_duration_in_seconds(&self) -> u64 {
+        self.config.check_duration_in_seconds
+    }
+}
+
 impl MinecraftServerStatusChecker {
     pub fn new(config: ConfigMinecraftServersStatusChecker) -> Arc<Self> {
         let initial_statuses = config
@@ -56,14 +68,11 @@ impl MinecraftServerStatusChecker {
             .iter()
             .map(|server| (server.slug.clone(), MinecraftServerStatus::Unknown {}))
             .collect();
-        let service = Arc::new(Self {
+        Arc::new(Self {
             server_stats_index: RwLock::new(initial_statuses),
             config,
             rebuild_lock: Mutex::new(()),
-        });
-
-        Arc::clone(&service).start_thread_for_check();
-        service
+        })
     }
 
     /// Marks a server as intentionally shut down until it responds again.
@@ -130,20 +139,5 @@ impl MinecraftServerStatusChecker {
                 .unwrap()
                 .insert(slug, status);
         }
-    }
-
-    fn start_thread_for_check(self: Arc<Self>) {
-        let check_duration = self.config.check_duration_in_seconds;
-
-        tokio::spawn(async move {
-            info!("Minecraft servers status checker started.");
-
-            // Check immediately, then repeat at the configured interval.
-            let mut interval = time::interval(Duration::from_secs(check_duration.max(1)));
-            loop {
-                interval.tick().await;
-                self.rebuild_statues_index().await;
-            }
-        });
     }
 }

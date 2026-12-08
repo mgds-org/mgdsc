@@ -4,6 +4,7 @@ mod domain;
 mod http;
 #[allow(dead_code)]
 mod resources;
+mod scheduler;
 #[allow(dead_code)]
 mod services;
 
@@ -18,6 +19,9 @@ use crate::config::ConfigLoader;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
 use crate::domain::shared_content::minecraft_maps_zips::MinecraftMapsZips;
 use crate::http::init_http::init_http;
+use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
+    IndexRebuildable, RebuildIndexScheduler,
+};
 use crate::services::discord_roles::discord_roles_service::DiscordRolesService;
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
@@ -55,8 +59,10 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     info!("mgdsc: {}", build_info::version());
 
+    // init config
     let config = ConfigLoader::new().load_from_env()?;
 
+    // init services
     let minecraft_servers_status_checker =
         MinecraftServerStatusChecker::new(config.minecraft_servers_status_checker);
 
@@ -73,15 +79,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             .filter(|token| !token.is_empty())
             .ok_or("discord_roles.botToken is required when Discord guilds are configured")?;
         let http = serenity::http::Http::new(bot_token);
-        Some(
+        Some(Arc::new(
             DiscordRolesService::new(
                 config.discord_roles.into(),
                 http,
                 discord_roles_check_duration,
             )
-            .await
-            .map_err(|error| error as Box<dyn std::error::Error>)?,
-        )
+            .await,
+        ))
     };
 
     let roots = ResourceRoots::new(
@@ -93,11 +98,22 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     unpack_resources(&roots)?;
 
+    // init services that need fs.
     let minecraft_maps = Arc::new(MinecraftMaps::new(&roots.content_root));
     let minecraft_maps_service = Arc::new(MinecraftMapsService::new(minecraft_maps));
     let minecraft_maps_zips = Arc::new(MinecraftMapsZips::new(&roots.shared_root));
     let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
+    // init rebuild_index service.
+    let mut services_to_rebuild: Vec<Arc<dyn IndexRebuildable>> =
+        vec![minecraft_servers_status_checker.clone()];
+    if let Some(service) = &discord_roles_service {
+        services_to_rebuild.push(service.clone());
+    }
+    let _rebuild_tasks =
+        RebuildIndexScheduler::new(services_to_rebuild).start_rebuild_index_thread()?;
+
+    // init http layer.
     let svr = init_http(
         minecraft_maps_service,
         minecraft_maps_zips_service,
