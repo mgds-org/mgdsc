@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
-use tokio::time;
-use tracing::{debug, error, info, warn};
+use std::time::Instant;
+use tracing::{debug, warn};
 
 use mgdsl_discord_roles::{DiscordRolesFilterMethod, FilterError, MgdslDiscordRoles};
 use serenity::{
@@ -13,6 +12,8 @@ use serenity::{
     },
 };
 use tokio::sync::Mutex;
+
+use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
 
 /// The configured server name, such as `mgds`.
 pub type GuildName = String;
@@ -57,18 +58,14 @@ impl DiscordRolesService {
         guilds_build_config: HashMap<GuildName, GuildRoles>,
         serenity: Http,
         check_duration: u64,
-    ) -> Result<Self, Box<FilterError>> {
-        let service = Self {
+    ) -> Self {
+        Self {
             guilds_build_config,
             guilds_roles_index: RwLock::new(HashMap::new()),
             rebuild_lock: Mutex::new(()),
             serenity,
             check_duration,
-        };
-
-        service.rebuild_roles_info().await?;
-
-        Ok(service)
+        }
     }
 
     fn guild_roles(&self, guild_name: &str) -> Option<Arc<GuildRolesIndex>> {
@@ -77,25 +74,6 @@ impl DiscordRolesService {
             .unwrap()
             .get(guild_name)
             .cloned()
-    }
-
-    fn start_thread_for_rebuild_index(self: Arc<Self>) {
-        let check_duration = self.check_duration;
-
-        tokio::spawn(async move {
-            info!(
-                interval_seconds = check_duration,
-                "Discord roles index rebuild task started"
-            );
-
-            let mut interval = time::interval(Duration::from_secs(check_duration));
-            loop {
-                interval.tick().await;
-                if let Err(err) = self.rebuild_roles_info().await {
-                    error!(error = %err, "Failed to rebuild Discord roles index; keeping previous index");
-                }
-            }
-        });
     }
 
     async fn rebuild_roles_info(&self) -> Result<(), Box<FilterError>> {
@@ -178,6 +156,16 @@ impl DiscordRolesServiceInfoProvider for DiscordRolesService {
     }
 }
 
+impl IndexRebuildable for DiscordRolesService {
+    fn rebuild_index(&self) -> RebuildFuture<'_> {
+        Box::pin(async move { self.rebuild_roles_info().await.map_err(Into::into) })
+    }
+
+    fn rebuild_index_duration_in_seconds(&self) -> u64 {
+        self.check_duration
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -253,7 +241,8 @@ mod tests {
                 ),
             ),
         ]);
-        let service = DiscordRolesService::new(guilds, http, 1200).await.unwrap();
+        let service = DiscordRolesService::new(guilds, http, 1200).await;
+        service.rebuild_index().await.unwrap();
 
         let first = service.guild_roles("first").unwrap();
         let second = service.guild_roles("second").unwrap();

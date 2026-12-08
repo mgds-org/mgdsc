@@ -29,7 +29,7 @@ pub fn init_http(
     minecraft_maps_service: Arc<MinecraftMapsService>,
     minecraft_maps_zips_service: Arc<MinecraftMapsZipsService>,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
-    discord_roles_service: Option<DiscordRolesService>,
+    discord_roles_service: Option<Arc<DiscordRolesService>>,
 ) -> Router {
     let utils_router = Router::new()
         .route("/api/v0/health", get(api_v0_health::api_v0_health))
@@ -78,7 +78,7 @@ pub fn init_http(
         .merge(minecraft_status_router);
 
     if let Some(service) = discord_roles_service {
-        let state: Arc<dyn DiscordRolesServiceInfoProvider + Send + Sync> = Arc::new(service);
+        let state: Arc<dyn DiscordRolesServiceInfoProvider + Send + Sync> = service;
         let discord_roles_router = Router::new()
             .route(
                 "/api/v0/discord/roles/guilds",
@@ -164,7 +164,7 @@ mod tests {
         services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
     };
 
-    fn router(discord_roles: Option<DiscordRolesService>) -> Router {
+    fn router(discord_roles: Option<Arc<DiscordRolesService>>) -> Router {
         let checker = MinecraftServerStatusChecker::new(ConfigMinecraftServersStatusChecker {
             check_duration_in_seconds: 60,
             minecraft_server_to_check: vec![MinecraftServerToCheck {
@@ -234,10 +234,9 @@ mod tests {
             serenity::http::Http::new("test-token"),
             1200,
         )
-        .await
-        .unwrap();
+        .await;
         let disabled_router = router(None);
-        let enabled_router = router(Some(service));
+        let enabled_router = router(Some(Arc::new(service)));
 
         for path in [
             "/api/v0/discord/roles/guilds",
