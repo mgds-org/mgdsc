@@ -57,6 +57,7 @@ impl IndexRebuildable for MinecraftServerStatusChecker {
     fn rebuild_index(&self) -> RebuildFuture<'_> {
         Box::pin(async move {
             self.rebuild_statuses_index().await;
+
             Ok(())
         })
     }
@@ -77,9 +78,9 @@ impl MinecraftServerStatusChecker {
                 (server.slug.clone(), MinecraftServerStatus::Unknown {})
             })
             .collect();
-
         Arc::new(Self {
             server_stats_index: RwLock::new(Arc::new(initial_statuses)),
+
             config,
             rebuild_lock: Mutex::new(()),
         })
