@@ -2,17 +2,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::{
-    extract::{Path, State},
     Json,
+    extract::{Path, State},
 };
 use serde::Serialize;
 
 use crate::http::error::ApiError;
-use crate::services::minecraft_servers_status_checker::
-    minecraft_servers_status_checker_service::{
-        MinecraftServerStatus,
-        MinecraftServerStatusCheckerInfoProvider,
-    };
+use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::{
+    MinecraftServerStatus, MinecraftServerStatusCheckerInfoProvider,
+};
 
 /// `GET /api/v0/status/minecraft/servers/{slug}`
 pub async fn api_v0_status_minecraft_server(

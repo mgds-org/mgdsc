@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -10,9 +9,7 @@ use tokio::time;
 use tracing::{debug, info, warn};
 
 use crate::config::ConfigMinecraftServersStatusChecker;
-use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
-    IndexRebuildable, RebuildFuture,
-};
+use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
 
 pub trait MinecraftServerStatusCheckerInfoProvider: Send + Sync {
     fn get_status_by_slug(&self, slug: &str) -> Option<MinecraftServerStatus>;
@@ -74,9 +71,7 @@ impl MinecraftServerStatusChecker {
         let initial_statuses = config
             .minecraft_server_to_check
             .iter()
-            .map(|server| {
-                (server.slug.clone(), MinecraftServerStatus::Unknown {})
-            })
+            .map(|server| (server.slug.clone(), MinecraftServerStatus::Unknown {}))
             .collect();
         Arc::new(Self {
             server_stats_index: RwLock::new(Arc::new(initial_statuses)),
@@ -90,19 +85,13 @@ impl MinecraftServerStatusChecker {
     pub fn mark_shutdown(&self, slug: &str) {
         let mut index = self.server_stats_index.write().unwrap();
 
-        Arc::make_mut(&mut *index)
-            .insert(slug.to_string(), MinecraftServerStatus::Shutdown {});
+        Arc::make_mut(&mut *index).insert(slug.to_string(), MinecraftServerStatus::Shutdown {});
     }
 
     async fn check_server_status(host: &str, port: u16) -> bool {
         debug!("Checking Minecraft server {}:{}", host, port);
 
-        match time::timeout(
-            Self::CONNECTION_TIMEOUT,
-            TcpStream::connect((host, port)),
-        )
-        .await
-        {
+        match time::timeout(Self::CONNECTION_TIMEOUT, TcpStream::connect((host, port))).await {
             Ok(Ok(_)) => true,
             Ok(Err(e)) => {
                 debug!("Connection to {}:{} failed: {}", host, port, e);
@@ -119,11 +108,7 @@ impl MinecraftServerStatusChecker {
         let _guard = self.rebuild_lock.lock().await;
 
         for server in &self.config.minecraft_server_to_check {
-            let online = Self::check_server_status(
-                &server.host,
-                server.port,
-            )
-            .await;
+            let online = Self::check_server_status(&server.host, server.port).await;
 
             let mut index = self.server_stats_index.write().unwrap();
             let previous = index.get(&server.slug).copied();
@@ -154,8 +139,7 @@ impl MinecraftServerStatusChecker {
                 _ => {}
             }
 
-            Arc::make_mut(&mut *index)
-                .insert(server.slug.clone(), status);
+            Arc::make_mut(&mut *index).insert(server.slug.clone(), status);
         }
     }
 }

@@ -77,7 +77,6 @@ impl DiscordRolesService {
     }
 
     async fn rebuild_roles_info(&self) -> Result<(), Box<FilterError>> {
-
         // Hold the lock for the entire rebuild so another rebuild cannot start in parallel.
         let _guard = self.rebuild_lock.lock().await;
         let started = Instant::now();
