@@ -151,8 +151,6 @@ mod tests {
     #[test]
     fn packaged_set_matches_policy() {
         let packaged: Vec<_> = ResourcesBasePath::packaged_directories().collect();
-        assert!(packaged.iter().all(|dir| dir.is_packaged()));
-        assert!(!packaged.contains(&ResourcesBasePath::MinecraftMapsZips));
-        assert!(!packaged.contains(&ResourcesBasePath::MinecraftMapsYaml));
+        assert_eq!(packaged, [ResourcesBasePath::MinecraftMapsYamlExamples]);
     }
 }

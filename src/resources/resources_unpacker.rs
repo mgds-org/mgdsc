@@ -250,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn unpacks_packaged_templates_and_writes_marker() {
+    fn unpacks_packaged_example_and_preserves_operator_edits() {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/unpacker-test-ok");
         let _ = std::fs::remove_dir_all(&base);
         let roots = roots(base.clone());
@@ -258,8 +258,11 @@ mod tests {
         let unpacker = ResourcesUnpacker::new(ResourcesLoader::new(&base), "test-version");
         assert!(unpacker.unpack(&roots).unwrap());
 
-        assert!(roots.static_root.join("html/resource_test.html").is_file());
-        assert!(roots.static_root.join("css").is_dir());
+        let example = base.join("examples/minecraft_maps/minecraft_map.example.yaml");
+        assert_eq!(
+            std::fs::read(&example).unwrap(),
+            include_bytes!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml")
+        );
         assert!(roots.content_root.join("minecraft_maps").is_dir());
         assert_eq!(
             std::fs::read_to_string(roots.static_root.join(MARKER_FILE))
@@ -268,7 +271,13 @@ mod tests {
             "test-version"
         );
 
-        // A second run with the same version is a no-op.
+        let operator_yaml = b"# Operator's copy\n";
+        std::fs::write(&example, operator_yaml).unwrap();
         assert!(!unpacker.unpack(&roots).unwrap());
+        assert_eq!(std::fs::read(&example).unwrap(), operator_yaml);
+
+        let upgraded = ResourcesUnpacker::new(ResourcesLoader::new(&base), "next-version");
+        assert!(upgraded.unpack(&roots).unwrap());
+        assert_eq!(std::fs::read(&example).unwrap(), operator_yaml);
     }
 }
