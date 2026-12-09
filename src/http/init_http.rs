@@ -146,7 +146,7 @@ async fn json_error_middleware(request: axum::extract::Request, next: Next) -> R
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{fs, path::Path, sync::Arc};
 
     use axum::{
         Router,
@@ -165,6 +165,14 @@ mod tests {
     };
 
     fn router(discord_roles: Option<Arc<DiscordRolesService>>) -> Router {
+        router_with_maps(discord_roles, Path::new(""), Path::new(""))
+    }
+
+    fn router_with_maps(
+        discord_roles: Option<Arc<DiscordRolesService>>,
+        content: &Path,
+        shared: &Path,
+    ) -> Router {
         let checker = MinecraftServerStatusChecker::new(ConfigMinecraftServersStatusChecker {
             check_duration_in_seconds: 60,
             minecraft_server_to_check: vec![MinecraftServerToCheck {
@@ -176,9 +184,11 @@ mod tests {
         });
 
         init_http(
-            Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new("")))),
+            Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
+                content,
+            )))),
             Arc::new(MinecraftMapsZipsService::new(Arc::new(
-                MinecraftMapsZips::new(""),
+                MinecraftMapsZips::new(shared),
             ))),
             checker,
             discord_roles,
@@ -208,6 +218,85 @@ mod tests {
             .await
             .unwrap();
         (status, content_type, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn zip_redirect_requires_published_non_preview_map_with_archive() {
+        let root = std::env::temp_dir().join(format!(
+            "mgdsc-map-download-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let content = root.join("content");
+        let shared = root.join("shared");
+        fs::create_dir_all(content.join("minecraft_maps")).unwrap();
+        fs::create_dir_all(shared.join("minecraft_maps_zips")).unwrap();
+
+        let cases = [
+            ("downloadable", true, false, true),
+            ("missing-archive", true, false, false),
+            ("preview", true, true, true),
+            ("unpublished", false, false, true),
+        ];
+        for (slug, published, preview, archive) in cases {
+            let yaml = include_str!(
+                "../resources_data/examples/minecraft_maps/minecraft_map.example.yaml"
+            )
+            .replace("example-map", slug)
+            .replace("published: true", &format!("published: {published}"))
+            .replace("preview: false", &format!("preview: {preview}"));
+            fs::write(
+                content.join("minecraft_maps").join(format!("{slug}.yaml")),
+                yaml,
+            )
+            .unwrap();
+            if archive {
+                fs::write(
+                    shared
+                        .join("minecraft_maps_zips")
+                        .join(format!("{slug}.zip")),
+                    b"archive",
+                )
+                .unwrap();
+            }
+        }
+
+        let router = router_with_maps(None, &content, &shared);
+        let (status, _, body) =
+            request(router.clone(), "/api/v0/shared/minecraft/maps/list", "GET").await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            body,
+            serde_json::json!(["downloadable", "missing-archive", "preview"])
+        );
+
+        for (slug, published, preview, archive) in cases {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/api/v0/shared/minecraft/maps/{slug}/zip"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let downloadable = published && !preview && archive;
+            assert_eq!(
+                response.status().as_u16(),
+                if downloadable { 200 } else { 404 },
+                "{slug}"
+            );
+            assert_eq!(
+                response.headers().contains_key("x-accel-redirect"),
+                downloadable,
+                "{slug}"
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

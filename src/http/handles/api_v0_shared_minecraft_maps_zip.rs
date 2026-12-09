@@ -19,14 +19,14 @@ pub struct ApiV0SharedMinecraftMapsZipHandlerState {
 
 /// `GET /api/v0/shared/minecraft/maps/{slug}/zip`
 ///
-/// Returns an `X-Accel-Redirect` response for a published map archive. Nginx
+/// Returns an `X-Accel-Redirect` response for a published map archive with preview disabled. Nginx
 /// can use that header to serve the file without copying it through Rust.
 pub async fn api_v0_shared_minecraft_maps_zips(
     State(state): State<ApiV0SharedMinecraftMapsZipHandlerState>,
     Path(slug): Path<String>,
 ) -> Response {
     match state.minecraft_maps.get_minecraft_map_public(&slug) {
-        Some(_) => match state.minecraft_zips.get_minecraft_map_zip(&slug) {
+        Some(map) if !map.preview => match state.minecraft_zips.get_minecraft_map_zip(&slug) {
             Some(path_to_zip) => {
                 let path = path_to_zip.to_string_lossy();
                 match HeaderValue::from_str(&path) {
@@ -41,6 +41,6 @@ pub async fn api_v0_shared_minecraft_maps_zips(
             }
             None => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
         },
-        None => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
+        _ => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
     }
 }
