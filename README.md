@@ -2,7 +2,7 @@
 
 Maxim Games Discord Server Core. The Rust core server of the Maxim Games Discord Server (mgds) ecosystem: it holds all information about the community (Minecraft servers, maps, mods) and serves it through an HTTP API. It does nothing else. Everything that shows this information, such as the website or a Discord bot, is a client of this API.
 
-The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). Static templates and examples are embedded into the binary with [rust-embed](https://github.com/pyrossh/rust-embed) and unpacked into `data/` on first start, so a single executable is enough to run the core.
+The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). The binary embeds a Minecraft map metadata example with [rust-embed](https://github.com/pyrossh/rust-embed) and extracts it on first start.
 
 ## Role in the mgds ecosystem
 
@@ -66,7 +66,7 @@ The binary is written to `target/release/mgdsc` (or `target/debug/mgdsc` for a d
 
 On startup the server listens on `http://127.0.0.1:8080`, using the config embedded in the binary (`src/config/config.default.yaml`). To use another file, set `MGDSC_CONFIG` to its path; if the file does not exist, the embedded defaults are used again. The config sets the HTTP port and the static, content, shared and examples roots. The host is fixed to the loopback interface, so the server is meant to run behind a reverse proxy such as nginx.
 
-The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: templates and assets unpacked into `data/static/` are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
+The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: any static files supplied by the operator are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
 
 ## Minecraft server emulator
 
@@ -118,12 +118,12 @@ All runtime files live in `data/`:
 
 | Directory | Purpose |
 | --- | --- |
-| `data/static/` | Unpacked templates and static assets, meant to be served by the reverse proxy |
+| `data/static/` | Resource unpacking version marker and any operator-supplied static files |
 | `data/content/` | Operator-owned content, including Minecraft map metadata |
 | `data/shared/` | Operator-owned downloadable archives (for example, map zips) |
-| `data/examples/` | Unpacked examples to copy from |
+| `data/examples/` | Bundled Minecraft map metadata example |
 
-`data/static/` and `data/examples/` are populated from the resources embedded in the binary on first start. When the build version changes, the unpacker runs again and adds files that are new in that version, but it never overwrites files that already exist on disk, so local edits survive an upgrade. `data/content/` and `data/shared/` are created as empty directories and never populated automatically: their contents belong to the operator.
+On first start, the server extracts the bundled example to `data/examples/minecraft_maps/minecraft_map.example.yaml` and records the build version in `data/static/`. When the build version changes, the unpacker copies any missing bundled files and preserves existing files, including operator edits to the example. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied map metadata and archives.
 
 To remove the runtime directory:
 
@@ -131,7 +131,7 @@ To remove the runtime directory:
 ./cleanup.sh
 ```
 
-The server recreates `data/` on the next start and unpacks the packaged templates and examples again. Use `--keep-content` to preserve operator-owned files:
+The server recreates `data/` on the next start and extracts the bundled example again. Use `--keep-content` to preserve operator-owned files:
 
 ```bash
 ./cleanup.sh --keep-content   # keep data/content/ and data/shared/
