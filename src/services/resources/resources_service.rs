@@ -131,38 +131,6 @@ impl ResourcesService {
         Ok(serde_json::to_string(&files).ok())
     }
 
-    // region static resource helpers
-
-    /// Returns the binary data for an image resource.
-    pub fn get_image(&self, name: &str) -> Result<Option<Vec<u8>>, ResourcesError> {
-        self.get_bytes(ResourcesBasePath::Images, name)
-    }
-
-    /// Returns the text of a template partial.
-    ///
-    /// Partials are build-time template fragments. They are never served over
-    /// HTTP and never appear in a listing.
-    pub fn get_partial(&self, name: &str) -> Result<Option<String>, ResourcesError> {
-        self.get_text(ResourcesBasePath::Partials, name)
-    }
-
-    /// Returns the HTML content for a given resource name.
-    pub fn get_html(&self, name: &str) -> Result<Option<String>, ResourcesError> {
-        self.get_text(ResourcesBasePath::Html, name)
-    }
-
-    /// Returns the CSS content for a given resource name.
-    pub fn get_css(&self, name: &str) -> Result<Option<String>, ResourcesError> {
-        self.get_text(ResourcesBasePath::Css, name)
-    }
-
-    /// Returns the JavaScript content for a given resource name.
-    pub fn get_js(&self, name: &str) -> Result<Option<String>, ResourcesError> {
-        self.get_text(ResourcesBasePath::Js, name)
-    }
-
-    // endregion
-
     /// Reads a named file of a resource directory as UTF-8 text.
     fn get_text(
         &self,
