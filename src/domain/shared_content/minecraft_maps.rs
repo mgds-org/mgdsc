@@ -32,7 +32,7 @@ impl MinecraftMaps {
     pub fn new(content_root: impl AsRef<Path>) -> Self {
         let root = content_root
             .as_ref()
-            .join(ResourcesBasePath::MinecraftMapsYaml.base_path());
+            .join(ResourcesBasePath::MapMetadata.base_path());
 
         let slugs = Self::scan_slugs(&root);
 
@@ -67,7 +67,7 @@ impl MinecraftMaps {
 
         // Validate the slug before touching the filesystem: rejects traversal
         // sequences (`..`, `/`, `\`, `%`).
-        if ResourcesBasePath::MinecraftMapsYaml
+        if ResourcesBasePath::MapMetadata
             .resolve(&format!("{slug}{YAML_EXTENSION}"))
             .is_err()
         {

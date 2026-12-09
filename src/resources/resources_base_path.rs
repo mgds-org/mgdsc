@@ -12,53 +12,50 @@ use super::unpack_policy::UnpackPolicy;
 ///
 /// The destination path ([`ResourcesBasePath::base_path`]) normally also
 /// identifies the embedded directory the files are unpacked from. Entries like
-/// [`ResourcesBasePath::MinecraftMapsYamlExamples`] use a separate
+/// [`ResourcesBasePath::ExampleMapMetadata`] use a separate
 /// [`ResourcesBasePath::source_path`] when the packaged layout differs from the
 /// runtime layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResourcesBasePath {
     /// Minecraft map ZIP archives shared from the Discord server.
-    MinecraftMapsZips,
+    MapArchives,
 
     /// Minecraft map YAML holding map metadata.
-    MinecraftMapsYaml,
+    MapMetadata,
 
     /// Example Minecraft map YAML, unpacked into the examples root.
-    MinecraftMapsYamlExamples,
+    ExampleMapMetadata,
 }
 
 impl ResourcesBasePath {
     /// Every directory that must exist on disk (for empty forks).
     pub const ALL: [ResourcesBasePath; 3] = [
-        ResourcesBasePath::MinecraftMapsZips,
-        ResourcesBasePath::MinecraftMapsYaml,
-        ResourcesBasePath::MinecraftMapsYamlExamples,
+        ResourcesBasePath::MapArchives,
+        ResourcesBasePath::MapMetadata,
+        ResourcesBasePath::ExampleMapMetadata,
     ];
 
     /// The destination directory, always ending with `'/'`.
     pub fn base_path(self) -> &'static str {
         match self {
-            Self::MinecraftMapsZips => "minecraft_maps_zips/",
-            Self::MinecraftMapsYaml | Self::MinecraftMapsYamlExamples => "minecraft_maps/",
+            Self::MapArchives => "minecraft_maps_zips/",
+            Self::MapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
         }
     }
 
     /// The embedded source directory, always ending with `'/'`.
     pub fn source_path(self) -> &'static str {
         match self {
-            Self::MinecraftMapsYamlExamples => "examples/minecraft_maps/",
+            Self::ExampleMapMetadata => "examples/minecraft_maps/",
             other => other.base_path(),
         }
     }
 
     /// Whether this directory's resources are shipped in the binary.
     pub fn unpack_policy(self) -> UnpackPolicy {
-        use ResourcesBasePath::*;
         match self {
-            MinecraftMapsYamlExamples => {
-                UnpackPolicy::Packaged
-            }
-            MinecraftMapsZips | MinecraftMapsYaml => UnpackPolicy::DiskOnly,
+            Self::ExampleMapMetadata => UnpackPolicy::Packaged,
+            Self::MapArchives | Self::MapMetadata => UnpackPolicy::DiskOnly,
         }
     }
 
@@ -69,9 +66,8 @@ impl ResourcesBasePath {
 
     /// The cache policy for this directory's resources.
     pub fn cache_policy(self) -> CachePolicy {
-        use ResourcesBasePath::*;
         match self {
-            MinecraftMapsZips | MinecraftMapsYaml | MinecraftMapsYamlExamples => {
+            Self::MapArchives | Self::MapMetadata | Self::ExampleMapMetadata => {
                 CachePolicy::DisableCache
             }
         }
@@ -79,11 +75,10 @@ impl ResourcesBasePath {
 
     /// The root this directory belongs to.
     pub fn resource_type(self) -> ResourceType {
-        use ResourcesBasePath::*;
         match self {
-            MinecraftMapsYaml => ResourceType::Content,
-            MinecraftMapsZips => ResourceType::Shared,
-            MinecraftMapsYamlExamples => ResourceType::Examples,
+            Self::MapMetadata => ResourceType::Content,
+            Self::MapArchives => ResourceType::Shared,
+            Self::ExampleMapMetadata => ResourceType::Examples,
         }
     }
 
@@ -125,7 +120,7 @@ mod tests {
     fn resolve_rejects_traversal() {
         for name in ["..", "../x", "a/b", "a\\b", "a%2e%2e"] {
             assert_eq!(
-                ResourcesBasePath::MinecraftMapsYaml.resolve(name),
+                ResourcesBasePath::MapMetadata.resolve(name),
                 Err(ResourcesError::InvalidResourceName),
                 "name {name:?} should be rejected"
             );
@@ -135,15 +130,15 @@ mod tests {
     #[test]
     fn examples_use_a_separate_source_path() {
         assert_eq!(
-            ResourcesBasePath::MinecraftMapsYamlExamples.base_path(),
+            ResourcesBasePath::ExampleMapMetadata.base_path(),
             "minecraft_maps/"
         );
         assert_eq!(
-            ResourcesBasePath::MinecraftMapsYamlExamples.source_path(),
+            ResourcesBasePath::ExampleMapMetadata.source_path(),
             "examples/minecraft_maps/"
         );
         assert_eq!(
-            ResourcesBasePath::MinecraftMapsYamlExamples.resource_type(),
+            ResourcesBasePath::ExampleMapMetadata.resource_type(),
             ResourceType::Examples
         );
     }
@@ -151,6 +146,6 @@ mod tests {
     #[test]
     fn packaged_set_matches_policy() {
         let packaged: Vec<_> = ResourcesBasePath::packaged_directories().collect();
-        assert_eq!(packaged, [ResourcesBasePath::MinecraftMapsYamlExamples]);
+        assert_eq!(packaged, [ResourcesBasePath::ExampleMapMetadata]);
     }
 }
