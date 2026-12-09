@@ -29,7 +29,7 @@ impl MinecraftMapsZips {
                 .expect("current working directory must be available")
                 .join(shared_root)
         };
-        let root = shared_root.join(ResourcesBasePath::MinecraftMapsZips.base_path());
+        let root = shared_root.join(ResourcesBasePath::MapArchives.base_path());
         let slugs = Self::scan_slugs(&root);
 
         Self {
@@ -58,7 +58,7 @@ impl MinecraftMapsZips {
     /// Returns the path to `<slug>.zip`, if that archive exists.
     pub fn get_by_slug(&self, slug: &str) -> Option<PathBuf> {
         if slug.is_empty()
-            || ResourcesBasePath::MinecraftMapsZips
+            || ResourcesBasePath::MapArchives
                 .resolve(&format!("{slug}{ZIP_EXTENSION}"))
                 .is_err()
         {
