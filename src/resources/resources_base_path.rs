@@ -17,21 +17,6 @@ use super::unpack_policy::UnpackPolicy;
 /// runtime layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResourcesBasePath {
-    /// Frontend static HTML templates.
-    Html,
-
-    /// Stylesheets packaged with the application.
-    Css,
-
-    /// JavaScript files packaged with the application.
-    Js,
-
-    /// Image assets packaged with the application.
-    Images,
-
-    /// HTML template partials packaged with the application.
-    Partials,
-
     /// Minecraft map ZIP archives shared from the Discord server.
     MinecraftMapsZips,
 
@@ -44,12 +29,7 @@ pub enum ResourcesBasePath {
 
 impl ResourcesBasePath {
     /// Every directory that must exist on disk (for empty forks).
-    pub const ALL: [ResourcesBasePath; 8] = [
-        ResourcesBasePath::Html,
-        ResourcesBasePath::Css,
-        ResourcesBasePath::Js,
-        ResourcesBasePath::Images,
-        ResourcesBasePath::Partials,
+    pub const ALL: [ResourcesBasePath; 3] = [
         ResourcesBasePath::MinecraftMapsZips,
         ResourcesBasePath::MinecraftMapsYaml,
         ResourcesBasePath::MinecraftMapsYamlExamples,
@@ -58,11 +38,6 @@ impl ResourcesBasePath {
     /// The destination directory, always ending with `'/'`.
     pub fn base_path(self) -> &'static str {
         match self {
-            Self::Html => "html/",
-            Self::Css => "css/",
-            Self::Js => "js/",
-            Self::Images => "images/",
-            Self::Partials => "html/partials/",
             Self::MinecraftMapsZips => "minecraft_maps_zips/",
             Self::MinecraftMapsYaml | Self::MinecraftMapsYamlExamples => "minecraft_maps/",
         }
@@ -80,7 +55,7 @@ impl ResourcesBasePath {
     pub fn unpack_policy(self) -> UnpackPolicy {
         use ResourcesBasePath::*;
         match self {
-            Html | Css | Js | Images | Partials | MinecraftMapsYamlExamples => {
+            MinecraftMapsYamlExamples => {
                 UnpackPolicy::Packaged
             }
             MinecraftMapsZips | MinecraftMapsYaml => UnpackPolicy::DiskOnly,
@@ -96,7 +71,6 @@ impl ResourcesBasePath {
     pub fn cache_policy(self) -> CachePolicy {
         use ResourcesBasePath::*;
         match self {
-            Html | Css | Js | Images | Partials => CachePolicy::Cache,
             MinecraftMapsZips | MinecraftMapsYaml | MinecraftMapsYamlExamples => {
                 CachePolicy::DisableCache
             }
@@ -107,7 +81,6 @@ impl ResourcesBasePath {
     pub fn resource_type(self) -> ResourceType {
         use ResourcesBasePath::*;
         match self {
-            Html | Css | Js | Images | Partials => ResourceType::Static,
             MinecraftMapsYaml => ResourceType::Content,
             MinecraftMapsZips => ResourceType::Shared,
             MinecraftMapsYamlExamples => ResourceType::Examples,
@@ -149,18 +122,10 @@ mod tests {
     use crate::resources::resource_type::ResourceType;
 
     #[test]
-    fn resolve_prefixes_the_base_path() {
-        assert_eq!(
-            ResourcesBasePath::Css.resolve("style.css").unwrap(),
-            "css/style.css"
-        );
-    }
-
-    #[test]
     fn resolve_rejects_traversal() {
         for name in ["..", "../x", "a/b", "a\\b", "a%2e%2e"] {
             assert_eq!(
-                ResourcesBasePath::Css.resolve(name),
+                ResourcesBasePath::MinecraftMapsYaml.resolve(name),
                 Err(ResourcesError::InvalidResourceName),
                 "name {name:?} should be rejected"
             );
