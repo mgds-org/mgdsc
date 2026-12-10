@@ -168,35 +168,18 @@ impl ResourcesLoader {
         EmbeddedResources::get(path).is_some()
     }
 
-    /// Resolves a resource path to a readable file inside the override root.
-    ///
-    /// The path is normalized before the containment check, so `..` segments
-    /// cannot escape, and the resolved file is compared through
-    /// [`std::fs::canonicalize`] so a symlink pointing outside the root is
-    /// rejected as well.
     fn resolve_on_disk(&self, path: &str) -> Option<PathBuf> {
-        let candidate = lexical_normalize(&self.override_root.join(path));
-        if !candidate.starts_with(&self.override_root) {
-            return None;
-        }
-        if !candidate.is_file() {
-            return None;
-        }
-
-        let real = std::fs::canonicalize(&candidate).ok()?;
-        let root_real = std::fs::canonicalize(&self.override_root).ok()?;
-        if !real.starts_with(&root_real) {
-            return None;
-        }
-        Some(real)
+        let candidate =
+            super::disk_path::checked_child(&self.override_root, Path::new(path)).ok()?;
+        candidate.is_file().then_some(candidate)
     }
 
     /// Lists all files of a directory inside the on-disk override root.
     fn list_from_disk(&self, base_path: &str) -> Vec<String> {
-        let dir = lexical_normalize(&self.override_root.join(base_path));
-        if !dir.starts_with(&self.override_root) || !dir.is_dir() {
+        let Ok(dir) = super::disk_path::checked_child(&self.override_root, Path::new(base_path))
+        else {
             return Vec::new();
-        }
+        };
         list_from_directory(&dir, base_path)
     }
 }
@@ -269,7 +252,10 @@ fn list_from_directory(dir: &Path, base_path: &str) -> Vec<String> {
             return;
         };
         for entry in entries.flatten() {
-            let path = entry.path();
+            let Ok(path) = super::disk_path::checked_child(dir, Path::new(&entry.file_name()))
+            else {
+                continue;
+            };
             match entry.file_type() {
                 Ok(file_type) if file_type.is_dir() => walk(&path, files),
                 Ok(file_type) if file_type.is_file() => files.push(path),

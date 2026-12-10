@@ -1,8 +1,9 @@
+use crate::resources::disk_path::checked_child;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use tracing::{error, info, warn};
+use tracing::{error, warn};
 
 use crate::domain::shared_content::minecraft_map::MinecraftMap;
 use crate::resources::resources_base_path::ResourcesBasePath;
@@ -17,7 +18,7 @@ const YAML_EXTENSION: &str = ".yaml";
 /// public API or business rules; those belong to
 /// [`crate::services::shared_content::minecraft_maps_service::MinecraftMapsService`].
 pub struct MinecraftMaps {
-    /// Resolved `content/minecraft_maps/` directory.
+    /// Configured content root.
     root: PathBuf,
     /// Slugs currently known to the store, sorted alphabetically.
     slugs: RwLock<Vec<String>>,
@@ -30,9 +31,7 @@ impl MinecraftMaps {
     /// The scan cost grows with the number of files, but parsing happens only
     /// when a specific map is requested.
     pub fn new(content_root: impl AsRef<Path>) -> Self {
-        let root = content_root
-            .as_ref()
-            .join(ResourcesBasePath::MapMetadata.base_path());
+        let root = content_root.as_ref().to_owned();
 
         let slugs = Self::scan_slugs(&root);
 
@@ -65,19 +64,11 @@ impl MinecraftMaps {
             return None;
         }
 
-        // Validate the slug before touching the filesystem: rejects traversal
-        // sequences (`..`, `/`, `\`, `%`).
-        if ResourcesBasePath::MapMetadata
+        let relative = ResourcesBasePath::MapMetadata
             .resolve(&format!("{slug}{YAML_EXTENSION}"))
-            .is_err()
-        {
-            info!("Minecraft map: {slug} has an invalid slug");
-            return None;
-        }
-
-        let yaml_path = self.root.join(format!("{slug}{YAML_EXTENSION}"));
-        if !yaml_path.starts_with(&self.root) || !yaml_path.is_file() {
-            info!("Minecraft map: {slug} not found");
+            .ok()?;
+        let yaml_path = checked_child(&self.root, Path::new(&relative)).ok()?;
+        if !yaml_path.is_file() {
             return None;
         }
 
@@ -106,6 +97,10 @@ impl MinecraftMaps {
     /// A missing or unreadable directory yields an empty list: a map store
     /// without content is valid.
     fn scan_slugs(root: &Path) -> Vec<String> {
+        let Ok(root) = checked_child(root, Path::new(ResourcesBasePath::MapMetadata.base_path()))
+        else {
+            return Vec::new();
+        };
         if !root.is_dir() {
             warn!(
                 "Minecraft maps directory does not exist: {}",
@@ -114,7 +109,7 @@ impl MinecraftMaps {
             return Vec::new();
         }
 
-        let entries = match fs::read_dir(root) {
+        let entries = match fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) => {
                 error!(
@@ -127,7 +122,9 @@ impl MinecraftMaps {
 
         let mut slugs: Vec<String> = entries
             .filter_map(|entry| entry.ok())
-            .filter(|entry| entry.file_type().map(|t| t.is_file()).unwrap_or(false))
+            .filter(|entry| {
+                checked_child(&root, Path::new(&entry.file_name())).is_ok_and(|path| path.is_file())
+            })
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter_map(|name| name.strip_suffix(YAML_EXTENSION).map(str::to_owned))
             .collect();

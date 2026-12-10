@@ -125,6 +125,8 @@ All runtime files live in `data/`:
 
 On first start, the server extracts the bundled example to `data/examples/minecraft_maps/minecraft_map.example.yaml` and records the build version in `data/static/`. When the build version changes, the unpacker copies any missing bundled files and preserves existing files, including operator edits to the example. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied map metadata and archives.
 
+Configured resource roots may point to physical directories through symbolic links. The four physical roots must be distinct and must not contain one another. Resource paths below those roots must use ordinary directories and files. Keep root and directory paths stable while the server and reverse proxy are using them.
+
 To remove the runtime directory:
 
 ```bash

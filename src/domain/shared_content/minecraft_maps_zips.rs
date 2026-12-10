@@ -1,3 +1,4 @@
+use crate::resources::disk_path::checked_child;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -29,7 +30,7 @@ impl MinecraftMapsZips {
                 .expect("current working directory must be available")
                 .join(shared_root)
         };
-        let root = shared_root.join(ResourcesBasePath::MapArchives.base_path());
+        let root = shared_root;
         let slugs = Self::scan_slugs(&root);
 
         Self {
@@ -57,16 +58,15 @@ impl MinecraftMapsZips {
 
     /// Returns the path to `<slug>.zip`, if that archive exists.
     pub fn get_by_slug(&self, slug: &str) -> Option<PathBuf> {
-        if slug.is_empty()
-            || ResourcesBasePath::MapArchives
-                .resolve(&format!("{slug}{ZIP_EXTENSION}"))
-                .is_err()
-        {
+        if slug.is_empty() {
             return None;
         }
 
-        let path = self.root.join(format!("{slug}{ZIP_EXTENSION}"));
-        (path.starts_with(&self.root) && path.is_file()).then_some(path)
+        let relative = ResourcesBasePath::MapArchives
+            .resolve(&format!("{slug}{ZIP_EXTENSION}"))
+            .ok()?;
+        let path = checked_child(&self.root, Path::new(&relative)).ok()?;
+        path.is_file().then_some(path)
     }
 
     /// Alias describing explicitly that the result is a filesystem path.
@@ -76,6 +76,10 @@ impl MinecraftMapsZips {
     }
 
     fn scan_slugs(root: &Path) -> Vec<String> {
+        let Ok(root) = checked_child(root, Path::new(ResourcesBasePath::MapArchives.base_path()))
+        else {
+            return Vec::new();
+        };
         if !root.is_dir() {
             warn!(
                 "Minecraft maps zips directory does not exist: {}",
@@ -84,7 +88,7 @@ impl MinecraftMapsZips {
             return Vec::new();
         }
 
-        let entries = match fs::read_dir(root) {
+        let entries = match fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) => {
                 error!(
@@ -98,7 +102,7 @@ impl MinecraftMapsZips {
         let mut slugs: Vec<String> = entries
             .filter_map(Result::ok)
             .filter_map(|entry| {
-                let path = entry.path();
+                let path = checked_child(&root, Path::new(&entry.file_name())).ok()?;
                 (path.is_file() && path.extension().is_some_and(|ext| ext == "zip"))
                     .then(|| path.file_stem()?.to_str().map(str::to_owned))
                     .flatten()
