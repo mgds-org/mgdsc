@@ -2,10 +2,11 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use super::disk_path::{checked_child, physical_root};
 use super::error::ResourcesError;
 use super::resource_type::ResourceType;
 use super::resources_base_path::ResourcesBasePath;
-use super::resources_loader::{ResourcesLoader, absolute_normalize, lexical_normalize};
+use super::resources_loader::{ResourcesLoader, absolute_normalize};
 
 /// Marker file, relative to the static root, recording the unpacked version.
 pub const MARKER_FILE: &str = ".unpacked";
@@ -54,12 +55,18 @@ impl ResourceRoots {
     /// Rejects equal or nested roots. The static root is served publicly, so
     /// content, shared data and examples must never live inside it (or inside
     /// each other).
-    fn require_separate(&self) -> Result<(), ResourcesError> {
+    fn physical_roots(&self) -> Result<Self, ResourcesError> {
+        let physical = Self {
+            static_root: physical_root(&self.static_root)?,
+            content_root: physical_root(&self.content_root)?,
+            shared_root: physical_root(&self.shared_root)?,
+            examples_root: physical_root(&self.examples_root)?,
+        };
         let roots = [
-            &self.static_root,
-            &self.content_root,
-            &self.shared_root,
-            &self.examples_root,
+            &physical.static_root,
+            &physical.content_root,
+            &physical.shared_root,
+            &physical.examples_root,
         ];
         for (index, first) in roots.iter().enumerate() {
             for second in roots.iter().skip(index + 1) {
@@ -68,7 +75,7 @@ impl ResourceRoots {
                 }
             }
         }
-        Ok(())
+        Ok(physical)
     }
 }
 
@@ -116,9 +123,9 @@ impl ResourcesUnpacker {
     /// Returns `true` when the templates were (re)written, `false` when the
     /// static copy was already current.
     pub fn unpack(&self, roots: &ResourceRoots) -> Result<bool, ResourcesError> {
-        roots.require_separate()?;
+        let roots = roots.physical_roots()?;
 
-        let marker = roots.static_root.join(MARKER_FILE);
+        let marker = checked_child(&roots.static_root, Path::new(MARKER_FILE))?;
         let unpacked_version = if marker.is_file() {
             fs::read_to_string(&marker)
                 .map(|contents| contents.trim().to_owned())
@@ -158,10 +165,7 @@ impl ResourcesUnpacker {
     }
 
     fn create_directory(&self, root: &Path, dir: &str) -> Result<(), ResourcesError> {
-        let target = lexical_normalize(&root.join(dir));
-        if !target.starts_with(root) {
-            return Err(ResourcesError::PathEscapesRoot(dir.to_owned()));
-        }
+        let target = checked_child(root, Path::new(dir))?;
         fs::create_dir_all(target)?;
         Ok(())
     }
@@ -182,10 +186,7 @@ impl ResourcesUnpacker {
         for path in self.loader.list_classpath(source_dir) {
             let relative = &path[source_dir.len()..];
             let destination = format!("{destination_dir}{relative}");
-            let target = lexical_normalize(&root.join(&destination));
-            if !target.starts_with(root) {
-                return Err(ResourcesError::PathEscapesRoot(destination));
-            }
+            let target = checked_child(root, Path::new(&destination))?;
 
             let Some(data) = self.loader.load_from_classpath(&path) else {
                 continue;
@@ -247,6 +248,69 @@ mod tests {
                 .unwrap_err(),
             ResourcesError::NestedRoots
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_linked_resource_paths_and_aliased_roots() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        use crate::domain::shared_content::{
+            minecraft_maps::MinecraftMaps, minecraft_maps_zips::MinecraftMapsZips,
+        };
+        use crate::resources::LookupOrder;
+
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/unpacker-test-links");
+        let _ = fs::remove_dir_all(&base);
+        let roots = roots(base.clone());
+        let outside = base.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(&roots.static_root).unwrap();
+        fs::create_dir_all(&roots.content_root).unwrap();
+        let unpacker = ResourcesUnpacker::new(ResourcesLoader::new(&base), "version");
+
+        symlink(&roots.static_root, &roots.shared_root).unwrap();
+        assert_eq!(unpacker.unpack(&roots), Err(ResourcesError::NestedRoots));
+        fs::remove_file(&roots.shared_root).unwrap();
+
+        let marker = roots.static_root.join(MARKER_FILE);
+        let external_marker = outside.join("marker");
+        fs::write(&external_marker, "operator data").unwrap();
+        symlink(&external_marker, &marker).unwrap();
+        assert!(unpacker.unpack(&roots).is_err());
+        assert_eq!(
+            fs::read_to_string(&external_marker).unwrap(),
+            "operator data"
+        );
+        fs::remove_file(&marker).unwrap();
+
+        fs::create_dir_all(&roots.examples_root).unwrap();
+        symlink(&outside, roots.examples_root.join("minecraft_maps")).unwrap();
+        assert!(unpacker.unpack(&roots).is_err());
+        assert!(!outside.join("minecraft_map.example.yaml").exists());
+        assert!(!marker.exists());
+
+        fs::write(outside.join("linked.yaml"), b"external metadata").unwrap();
+        fs::remove_dir(roots.content_root.join("minecraft_maps")).unwrap();
+        symlink(&outside, roots.content_root.join("minecraft_maps")).unwrap();
+        let maps = MinecraftMaps::new(&roots.content_root);
+        assert!(maps.slugs().is_empty());
+        assert!(maps.get_by_slug("linked").is_none());
+
+        let loader = ResourcesLoader::with_order(&roots.content_root, LookupOrder::DiskOnly);
+        assert!(loader.list_resources("minecraft_maps").is_empty());
+        assert!(loader.load_binary("minecraft_maps/linked.yaml").is_none());
+
+        let archives = roots.shared_root.join("minecraft_maps_zips");
+        fs::create_dir_all(&archives).unwrap();
+        fs::write(outside.join("linked.zip"), b"external archive").unwrap();
+        symlink(outside.join("linked.zip"), archives.join("linked.zip")).unwrap();
+        let zips = MinecraftMapsZips::new(&roots.shared_root);
+        assert!(zips.slugs().is_empty());
+        assert!(zips.get_by_slug("linked").is_none());
+
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

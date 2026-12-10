@@ -15,6 +15,7 @@
 #![allow(unused_imports)]
 
 pub mod cache_policy;
+pub(crate) mod disk_path;
 pub mod error;
 pub mod etags;
 pub mod lookup_order;
