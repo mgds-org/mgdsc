@@ -67,31 +67,29 @@ impl ConfigLoader {
     ///
     /// A path that exists but cannot be read or parsed is an error.
     pub fn load(&self, path: Option<&Path>) -> Result<ConfigContext, ConfigError> {
-        match path {
-            Some(path) if path.exists() => self.load_file(path),
-            Some(path) => {
+        let Some(path) = path else {
+            return self.load_default();
+        };
+
+        match fs::read_to_string(path) {
+            Ok(yaml) => self.parse(&yaml, &path.display().to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 info!(
                     "Config file {} does not exist, using the embedded default config",
                     path.display()
                 );
                 self.load_default()
             }
-            None => self.load_default(),
+            Err(error) => Err(ConfigError::Io {
+                path: path.display().to_string(),
+                message: error.to_string(),
+            }),
         }
     }
 
     /// Loads the fallback config embedded into the binary.
     pub fn load_default(&self) -> Result<ConfigContext, ConfigError> {
         self.parse(DEFAULT_CONFIG, DEFAULT_CONFIG_SOURCE)
-    }
-
-    fn load_file(&self, path: &Path) -> Result<ConfigContext, ConfigError> {
-        let source = path.display().to_string();
-        let yaml = fs::read_to_string(path).map_err(|error| ConfigError::Io {
-            path: source.clone(),
-            message: error.to_string(),
-        })?;
-        self.parse(&yaml, &source)
     }
 
     fn parse(&self, yaml: &str, source: &str) -> Result<ConfigContext, ConfigError> {
@@ -101,6 +99,7 @@ impl ConfigLoader {
                 message: error.to_string(),
             })?;
         config.http.validate(source)?;
+        config.minecraft_servers_status_checker.validate(source)?;
         Ok(config)
     }
 }
@@ -379,6 +378,57 @@ minecraft_servers_status_checker:
         let path = PathBuf::from("target/config-loader-does-not-exist.yaml");
         let config = ConfigLoader::new().load(Some(&path)).unwrap();
         assert_eq!(config.http.port, 8080);
+    }
+
+    #[test]
+    fn a_directory_as_config_is_an_io_error() {
+        let path = std::env::temp_dir();
+        let error = ConfigLoader::new().load(Some(&path)).unwrap_err();
+        assert!(
+            matches!(error, ConfigError::Io { path: source, .. } if source == path.display().to_string())
+        );
+    }
+
+    fn with_servers(servers: &str) -> String {
+        DEFAULT_CONFIG.replace(
+            "minecraftServerToCheck: []",
+            &format!("minecraftServerToCheck:\n{servers}"),
+        )
+    }
+
+    #[test]
+    fn loads_both_spellings_of_must_work() {
+        for field in ["mustWork", "must_work"] {
+            let yaml = with_servers(&format!(
+                "    - slug: survival\n      host: mc.example.com\n      port: 25565\n      {field}: true"
+            ));
+            assert!(
+                parse(&yaml)
+                    .unwrap()
+                    .minecraft_servers_status_checker
+                    .minecraft_server_to_check[0]
+                    .must_work
+            );
+        }
+    }
+
+    #[test]
+    fn validates_minecraft_server_entries() {
+        let valid = "    - slug: survival\n      host: mc.example.com\n      port: 25565\n      mustWork: true";
+        for (servers, index, reason) in [
+            (valid.replace("survival", "''"), 0, "slug"),
+            (valid.replace("survival", "bad/slug"), 0, "slug"),
+            (valid.replace("mc.example.com", "' '"), 0, "host"),
+            (valid.replace("25565", "0"), 0, "port"),
+            (format!("{valid}\n{valid}"), 1, "duplicate slug"),
+        ] {
+            let error = parse(&with_servers(&servers)).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("minecraftServerToCheck[{index}]"))
+                    && error.contains(reason),
+                "{error}"
+            );
+        }
     }
 
     #[test]
