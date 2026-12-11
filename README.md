@@ -2,7 +2,7 @@
 
 Maxim Games Discord Server Core. The Rust core server of the Maxim Games Discord Server (mgds) ecosystem: it holds all information about the community (Minecraft servers, maps, mods) and serves it through an HTTP API. It does nothing else. Everything that shows this information, such as the website or a Discord bot, is a client of this API.
 
-The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). The binary embeds a Minecraft map metadata example with [rust-embed](https://github.com/pyrossh/rust-embed) and extracts it on first start.
+The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). The binary embeds a Minecraft map metadata example with [rust-embed](https://github.com/pyrossh/rust-embed) and restores it at startup whenever it is missing.
 
 ## Role in the mgds ecosystem
 
@@ -127,7 +127,7 @@ The version is read from the `VERSION` file at build time by `build.rs`. To over
 MGDSC_VERSION=dev cargo build --release
 ```
 
-The resulting version is exposed by `GET /api/v0/version` and is also used to decide whether packaged resources need to be unpacked again.
+The resulting version is exposed by `GET /api/v0/version` and is also recorded in the resource unpacking marker.
 
 ## Runtime data
 
@@ -140,7 +140,7 @@ All runtime files live in `data/`:
 | `data/shared/` | Operator-owned downloadable archives (for example, map zips) |
 | `data/examples/` | Bundled Minecraft map metadata example |
 
-On first start, the server extracts the bundled example to `data/examples/minecraft_maps/minecraft_map.example.yaml` and records the build version in `data/static/`. When the build version changes, the unpacker copies any missing bundled files and preserves existing files, including operator edits to the example. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied map metadata and archives.
+At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/static/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied map metadata and archives.
 
 Configured resource roots may point to physical directories through symbolic links. The four physical roots must be distinct and must not contain one another. Resource paths below those roots must use ordinary directories and files. Keep root and directory paths stable while the server and reverse proxy are using them.
 

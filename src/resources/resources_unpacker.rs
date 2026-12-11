@@ -1,5 +1,5 @@
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::disk_path::{checked_child, physical_root};
@@ -80,7 +80,7 @@ impl ResourceRoots {
 }
 
 /// Creates the runtime data directories and writes the packaged template
-/// resources to disk on first run.
+/// resources to disk whenever they are missing.
 ///
 /// Every root and every directory declared by [`ResourcesBasePath`] is created
 /// on startup. Only directories with
@@ -93,9 +93,8 @@ impl ResourceRoots {
 ///
 /// - a file that already exists on disk is never overwritten, so an edited
 ///   template or a dropped-in asset survives a re-run;
-/// - the marker carries the build version, so upgrading the binary re-runs the
-///   copy and fills in templates that are new in that version while still
-///   leaving existing files alone;
+/// - every run checks the configured destination for missing templates;
+/// - the marker records the build version after the files have been checked;
 /// - the marker lives in the static root only, because only packaged templates
 ///   are versioned with the binary. Content and shared files are owned by the
 ///   operator.
@@ -116,12 +115,9 @@ impl ResourcesUnpacker {
         }
     }
 
-    /// Ensures the configured roots and their subdirectories exist, then
-    /// unpacks the packaged templates when the static copy is missing or from
-    /// another version.
+    /// Ensures the roots exist and restores missing packaged templates.
     ///
-    /// Returns `true` when the templates were (re)written, `false` when the
-    /// static copy was already current.
+    /// Returns whether a template was installed or the marker was updated.
     pub fn unpack(&self, roots: &ResourceRoots) -> Result<bool, ResourcesError> {
         let roots = roots.physical_roots()?;
 
@@ -148,20 +144,17 @@ impl ResourcesUnpacker {
             self.create_directory(roots.root_for(dir.resource_type()), dir.base_path())?;
         }
 
-        let mut copied = 0;
+        let mut installed = false;
+        for dir in ResourcesBasePath::packaged_directories() {
+            let dir_root = roots.root_for(dir.resource_type());
+            installed |= self.copy_directory(dir_root, dir.source_path(), dir.base_path())?;
+        }
         if !current {
-            for dir in ResourcesBasePath::packaged_directories() {
-                let dir_root = roots.root_for(dir.resource_type());
-                copied += self.copy_directory(dir_root, dir.source_path(), dir.base_path())?;
-            }
-            fs::write(&marker, format!("{}\n", self.version))?;
+            let marker = checked_child(&roots.static_root, Path::new(MARKER_FILE))?;
+            fs::write(marker, format!("{}\n", self.version))?;
         }
 
-        // The count is kept for callers that will log it once a logger is
-        // wired up.
-        let _ = copied;
-
-        Ok(!current)
+        Ok(installed || !current)
     }
 
     fn create_directory(&self, root: &Path, dir: &str) -> Result<(), ResourcesError> {
@@ -180,39 +173,56 @@ impl ResourcesUnpacker {
         root: &Path,
         source_dir: &str,
         destination_dir: &str,
-    ) -> Result<usize, ResourcesError> {
-        let mut copied = 0;
+    ) -> Result<bool, ResourcesError> {
+        let mut installed = false;
 
         for path in self.loader.list_classpath(source_dir) {
             let relative = &path[source_dir.len()..];
             let destination = format!("{destination_dir}{relative}");
             let target = checked_child(root, Path::new(&destination))?;
-
+            if target.is_file() {
+                continue;
+            }
             let Some(data) = self.loader.load_from_classpath(&path) else {
                 continue;
             };
 
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-
-            // `create_new` both skips existing files and refuses to follow a
-            // symlink planted at the destination.
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)
-            {
-                Ok(mut file) => {
-                    file.write_all(&data)?;
-                    copied += 1;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(ResourcesError::Io(error.to_string())),
-            }
+            let parent = target
+                .parent()
+                .expect("packaged file has a parent directory");
+            fs::create_dir_all(parent)?;
+            installed |= install_file(parent, &target, |file| file.write_all(&data))?;
         }
 
-        Ok(copied)
+        Ok(installed)
+    }
+}
+
+/// Writes beside the destination before publishing, preserving any file
+/// created by another unpacker or the operator in the meantime.
+fn install_file(
+    parent: &Path,
+    target: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<bool> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut staged = builder.prefix(".unpack-").tempfile_in(parent)?;
+    write(staged.as_file_mut())?;
+    staged.as_file().sync_all()?;
+    match staged.persist_noclobber(target) {
+        Ok(_) => Ok(true),
+        Err(error)
+            if error.error.kind() == io::ErrorKind::AlreadyExists
+                && fs::symlink_metadata(target).is_ok_and(|metadata| metadata.is_file()) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error.error),
     }
 }
 
@@ -310,6 +320,50 @@ mod tests {
         assert!(zips.get_by_slug("linked").is_none());
 
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn restores_examples_at_a_new_root_with_a_current_marker() {
+        let base = tempfile::tempdir().unwrap();
+        let mut roots = roots(base.path().to_owned());
+        let unpacker = ResourcesUnpacker::new(ResourcesLoader::new(base.path()), "version");
+        assert!(unpacker.unpack(&roots).unwrap());
+
+        roots.examples_root = base.path().join("restored-examples");
+        assert!(unpacker.unpack(&roots).unwrap());
+        assert_eq!(
+            std::fs::read(
+                roots
+                    .examples_root
+                    .join("minecraft_maps/minecraft_map.example.yaml")
+            )
+            .unwrap(),
+            include_bytes!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml")
+        );
+        assert!(!unpacker.unpack(&roots).unwrap());
+    }
+
+    #[test]
+    fn a_partial_write_can_be_retried_and_publication_preserves_existing_files() {
+        use std::io::{self, Write};
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("example.yaml");
+        let first = super::install_file(dir.path(), &target, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("simulated write failure"))
+        });
+        assert!(first.is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        assert!(
+            super::install_file(dir.path(), &target, |file| file.write_all(b"complete")).unwrap()
+        );
+        assert!(
+            !super::install_file(dir.path(), &target, |file| file.write_all(b"replacement"))
+                .unwrap()
+        );
+        assert_eq!(std::fs::read(target).unwrap(), b"complete");
     }
 
     #[test]

@@ -923,6 +923,7 @@ dependencies = [
  "serde_yaml",
  "serenity",
  "sha2",
+ "tempfile",
  "tokio",
  "tower",
  "tower-http",
