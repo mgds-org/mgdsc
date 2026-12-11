@@ -1,7 +1,6 @@
 http:
   port: 8080
 resources:
-  maxCacheableSize: 104857600
   # Change to /srv/mgdsc/data/static/ on prod.
   staticBasePath: "data/static/"
   # Change to /srv/mgdsc/data/content/ on prod.

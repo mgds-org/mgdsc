@@ -2,7 +2,7 @@
 
 Maxim Games Discord Server Core. The Rust core server of the Maxim Games Discord Server (mgds) ecosystem: it holds all information about the community (Minecraft servers, maps, mods) and serves it through an HTTP API. It does nothing else. Everything that shows this information, such as the website or a Discord bot, is a client of this API.
 
-The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). The binary embeds a Minecraft map metadata example with [rust-embed](https://github.com/pyrossh/rust-embed) and restores it at startup whenever it is missing.
+The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). The binary embeds a Minecraft map metadata example with Rust’s `include_bytes!` and restores it at startup whenever it is missing.
 
 ## Role in the mgds ecosystem
 

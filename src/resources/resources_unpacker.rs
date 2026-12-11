@@ -2,11 +2,9 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::disk_path::{checked_child, physical_root};
+use super::disk_path::{absolute_normalize, checked_child, physical_root};
 use super::error::ResourcesError;
-use super::resource_type::ResourceType;
 use super::resources_base_path::ResourcesBasePath;
-use super::resources_loader::{ResourcesLoader, absolute_normalize};
 
 /// Marker file, relative to the static root, recording the unpacked version.
 pub const MARKER_FILE: &str = ".unpacked";
@@ -43,12 +41,11 @@ impl ResourceRoots {
         }
     }
 
-    fn root_for(&self, resource_type: ResourceType) -> &Path {
-        match resource_type {
-            ResourceType::Static => &self.static_root,
-            ResourceType::Content => &self.content_root,
-            ResourceType::Shared => &self.shared_root,
-            ResourceType::Examples => &self.examples_root,
+    fn root_for(&self, directory: ResourcesBasePath) -> &Path {
+        match directory {
+            ResourcesBasePath::MapMetadata => &self.content_root,
+            ResourcesBasePath::MapArchives => &self.shared_root,
+            ResourcesBasePath::ExampleMapMetadata => &self.examples_root,
         }
     }
 
@@ -79,38 +76,14 @@ impl ResourceRoots {
     }
 }
 
-/// Creates the runtime data directories and writes the packaged template
-/// resources to disk whenever they are missing.
-///
-/// Every root and every directory declared by [`ResourcesBasePath`] is created
-/// on startup. Only directories with
-/// [`UnpackPolicy::Packaged`](super::unpack_policy::UnpackPolicy::Packaged) are
-/// copied from the embedded tree, and each one is copied into the root of its
-/// own [`ResourceType`]. Disk-only directories are created empty; their
-/// contents are supplied by the operator.
-///
-/// The unpacker is deliberately conservative:
-///
-/// - a file that already exists on disk is never overwritten, so an edited
-///   template or a dropped-in asset survives a re-run;
-/// - every run checks the configured destination for missing templates;
-/// - the marker records the build version after the files have been checked;
-/// - the marker lives in the static root only, because only packaged templates
-///   are versioned with the binary. Content and shared files are owned by the
-///   operator.
+/// Prepares runtime directories and restores the bundled map example.
 pub struct ResourcesUnpacker {
-    loader: ResourcesLoader,
     version: String,
 }
 
 impl ResourcesUnpacker {
-    /// Creates an unpacker.
-    ///
-    /// The loader reads the packaged resources; the version is recorded in the
-    /// marker.
-    pub fn new(loader: ResourcesLoader, version: impl Into<String>) -> Self {
+    pub fn new(version: impl Into<String>) -> Self {
         Self {
-            loader,
             version: version.into(),
         }
     }
@@ -140,61 +113,30 @@ impl ResourcesUnpacker {
             fs::create_dir_all(root)?;
         }
 
-        for dir in ResourcesBasePath::directories_to_create() {
-            self.create_directory(roots.root_for(dir.resource_type()), dir.base_path())?;
+        for dir in ResourcesBasePath::ALL {
+            let target = checked_child(roots.root_for(dir), Path::new(dir.base_path()))?;
+            fs::create_dir_all(target)?;
         }
 
-        let mut installed = false;
-        for dir in ResourcesBasePath::packaged_directories() {
-            let dir_root = roots.root_for(dir.resource_type());
-            installed |= self.copy_directory(dir_root, dir.source_path(), dir.base_path())?;
-        }
+        let relative =
+            ResourcesBasePath::ExampleMapMetadata.resolve("minecraft_map.example.yaml")?;
+        let target = checked_child(&roots.examples_root, Path::new(&relative))?;
+        let installed = if target.is_file() {
+            false
+        } else {
+            let parent = target.parent().expect("example has a parent directory");
+            install_file(parent, &target, |file| {
+                file.write_all(include_bytes!(
+                    "../resources_data/examples/minecraft_maps/minecraft_map.example.yaml"
+                ))
+            })?
+        };
         if !current {
             let marker = checked_child(&roots.static_root, Path::new(MARKER_FILE))?;
             fs::write(marker, format!("{}\n", self.version))?;
         }
 
         Ok(installed || !current)
-    }
-
-    fn create_directory(&self, root: &Path, dir: &str) -> Result<(), ResourcesError> {
-        let target = checked_child(root, Path::new(dir))?;
-        fs::create_dir_all(target)?;
-        Ok(())
-    }
-
-    /// Copies every file of one packaged directory that is not already on disk.
-    ///
-    /// The embedded source and the destination directory may differ: files are
-    /// written below `destination_dir` while the file names are taken relative
-    /// to `source_dir`.
-    fn copy_directory(
-        &self,
-        root: &Path,
-        source_dir: &str,
-        destination_dir: &str,
-    ) -> Result<bool, ResourcesError> {
-        let mut installed = false;
-
-        for path in self.loader.list_classpath(source_dir) {
-            let relative = &path[source_dir.len()..];
-            let destination = format!("{destination_dir}{relative}");
-            let target = checked_child(root, Path::new(&destination))?;
-            if target.is_file() {
-                continue;
-            }
-            let Some(data) = self.loader.load_from_classpath(&path) else {
-                continue;
-            };
-
-            let parent = target
-                .parent()
-                .expect("packaged file has a parent directory");
-            fs::create_dir_all(parent)?;
-            installed |= install_file(parent, &target, |file| file.write_all(&data))?;
-        }
-
-        Ok(installed)
     }
 }
 
@@ -232,7 +174,6 @@ mod tests {
 
     use super::{MARKER_FILE, ResourceRoots, ResourcesUnpacker};
     use crate::resources::error::ResourcesError;
-    use crate::resources::resources_loader::ResourcesLoader;
 
     fn roots(base: PathBuf) -> ResourceRoots {
         ResourceRoots::new(
@@ -253,9 +194,7 @@ mod tests {
             base.join("examples"),
         );
         assert_eq!(
-            ResourcesUnpacker::new(ResourcesLoader::new(&base), "v")
-                .unpack(&nested)
-                .unwrap_err(),
+            ResourcesUnpacker::new("v").unpack(&nested).unwrap_err(),
             ResourcesError::NestedRoots
         );
     }
@@ -269,7 +208,6 @@ mod tests {
         use crate::domain::shared_content::{
             minecraft_maps::MinecraftMaps, minecraft_maps_zips::MinecraftMapsZips,
         };
-        use crate::resources::LookupOrder;
 
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/unpacker-test-links");
         let _ = fs::remove_dir_all(&base);
@@ -278,7 +216,7 @@ mod tests {
         fs::create_dir_all(&outside).unwrap();
         fs::create_dir_all(&roots.static_root).unwrap();
         fs::create_dir_all(&roots.content_root).unwrap();
-        let unpacker = ResourcesUnpacker::new(ResourcesLoader::new(&base), "version");
+        let unpacker = ResourcesUnpacker::new("version");
 
         symlink(&roots.static_root, &roots.shared_root).unwrap();
         assert_eq!(unpacker.unpack(&roots), Err(ResourcesError::NestedRoots));
@@ -308,10 +246,6 @@ mod tests {
         assert!(maps.slugs().is_empty());
         assert!(maps.get_by_slug("linked").is_err());
 
-        let loader = ResourcesLoader::with_order(&roots.content_root, LookupOrder::DiskOnly);
-        assert!(loader.list_resources("minecraft_maps").is_empty());
-        assert!(loader.load_binary("minecraft_maps/linked.yaml").is_none());
-
         let archives = roots.shared_root.join("minecraft_maps_zips");
         fs::create_dir_all(&archives).unwrap();
         fs::write(outside.join("linked.zip"), b"external archive").unwrap();
@@ -326,7 +260,7 @@ mod tests {
     fn restores_examples_at_a_new_root_with_a_current_marker() {
         let base = tempfile::tempdir().unwrap();
         let mut roots = roots(base.path().to_owned());
-        let unpacker = ResourcesUnpacker::new(ResourcesLoader::new(base.path()), "version");
+        let unpacker = ResourcesUnpacker::new("version");
         assert!(unpacker.unpack(&roots).unwrap());
 
         roots.examples_root = base.path().join("restored-examples");
@@ -372,7 +306,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let roots = roots(base.clone());
 
-        let unpacker = ResourcesUnpacker::new(ResourcesLoader::new(&base), "test-version");
+        let unpacker = ResourcesUnpacker::new("test-version");
         assert!(unpacker.unpack(&roots).unwrap());
 
         let example = base.join("examples/minecraft_maps/minecraft_map.example.yaml");
@@ -393,7 +327,7 @@ mod tests {
         assert!(!unpacker.unpack(&roots).unwrap());
         assert_eq!(std::fs::read(&example).unwrap(), operator_yaml);
 
-        let upgraded = ResourcesUnpacker::new(ResourcesLoader::new(&base), "next-version");
+        let upgraded = ResourcesUnpacker::new("next-version");
         assert!(upgraded.unpack(&roots).unwrap());
         assert_eq!(std::fs::read(&example).unwrap(), operator_yaml);
     }

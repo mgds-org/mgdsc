@@ -57,3 +57,31 @@ fn is_reparse_point(_metadata: &fs::Metadata) -> bool {
     #[cfg(not(windows))]
     false
 }
+
+/// Lexically normalizes a path without touching the filesystem.
+pub(crate) fn lexical_normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Returns an absolute, lexically normalized path.
+pub(crate) fn absolute_normalize(path: &Path) -> PathBuf {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        match std::env::current_dir() {
+            Ok(current_dir) => current_dir.join(path),
+            Err(_) => path.to_path_buf(),
+        }
+    };
+    lexical_normalize(&absolute)
+}

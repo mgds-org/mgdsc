@@ -2,7 +2,6 @@ mod build_info;
 mod config;
 mod domain;
 mod http;
-#[allow(dead_code)]
 mod resources;
 mod scheduler;
 #[allow(dead_code)]
@@ -13,7 +12,7 @@ use std::sync::Arc;
 
 use tracing::{error, info};
 
-use resources::{ResourceRoots, ResourcesLoader, ResourcesUnpacker};
+use resources::{ResourceRoots, ResourcesUnpacker};
 
 use crate::config::ConfigLoader;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
@@ -137,8 +136,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 /// Creates the runtime roots and copies any packaged templates that are missing
 /// or new in this build version.
 fn unpack_resources(roots: &ResourceRoots) -> Result<(), Box<dyn std::error::Error>> {
-    let loader = ResourcesLoader::new(&roots.static_root);
-    let unpacker = ResourcesUnpacker::new(loader, build_info::version());
+    let unpacker = ResourcesUnpacker::new(build_info::version());
 
     if unpacker.unpack(roots)? {
         info!(
