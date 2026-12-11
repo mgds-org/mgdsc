@@ -68,6 +68,23 @@ On startup the server listens on `http://127.0.0.1:8080`, using the config embed
 
 The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: any static files supplied by the operator are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
 
+Add these locations to the nginx `server` block. Point `alias` at the `minecraft_maps_zips/` subdirectory of the configured `resources.sharedBasePath`, and keep the trailing slash on both the URI prefix and the filesystem path.
+
+```nginx
+location /api/v0/ {
+    proxy_pass http://127.0.0.1:8080;
+}
+
+location ^~ /_internal/minecraft-map-archives/ {
+    internal;
+    alias /srv/mgdsc/data/shared/minecraft_maps_zips/;
+    disable_symlinks on from=$document_root;
+    default_type application/zip;
+}
+```
+
+When moving the shared directory, update `resources.sharedBasePath` and the nginx `alias`. The public download URL stays the same.
+
 ## Minecraft server emulator
 
 `minecraft_server_emulator.rs` is a small standalone TCP emulator for local development.

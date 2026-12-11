@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{fmt::Write, sync::Arc};
 
 use axum::{
     Json,
@@ -28,8 +28,10 @@ pub async fn api_v0_shared_minecraft_maps_zips(
     match state.minecraft_maps.get_minecraft_map_public(&slug) {
         Some(map) if !map.preview => match state.minecraft_zips.get_minecraft_map_zip(&slug) {
             Some(path_to_zip) => {
-                let path = path_to_zip.to_string_lossy();
-                match HeaderValue::from_str(&path) {
+                let Some(filename) = path_to_zip.file_name().and_then(|name| name.to_str()) else {
+                    return ApiError::Internal.into_response();
+                };
+                match HeaderValue::from_str(&archive_uri(filename)) {
                     Ok(path) => (
                         StatusCode::OK,
                         [(HeaderName::from_static("x-accel-redirect"), path)],
@@ -43,4 +45,16 @@ pub async fn api_v0_shared_minecraft_maps_zips(
         },
         _ => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
     }
+}
+
+fn archive_uri(filename: &str) -> String {
+    let mut uri = String::from("/_internal/minecraft-map-archives/");
+    for byte in filename.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            uri.push(char::from(byte));
+        } else {
+            write!(uri, "%{byte:02X}").expect("writing to a String cannot fail");
+        }
+    }
+    uri
 }
