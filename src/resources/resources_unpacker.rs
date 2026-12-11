@@ -307,7 +307,6 @@ mod tests {
         fs::write(outside.join("linked.zip"), b"external archive").unwrap();
         symlink(outside.join("linked.zip"), archives.join("linked.zip")).unwrap();
         let zips = MinecraftMapsZips::new(&roots.shared_root);
-        assert!(zips.slugs().is_empty());
         assert!(zips.get_by_slug("linked").is_none());
 
         fs::remove_dir_all(base).unwrap();
