@@ -11,6 +11,6 @@ use crate::services::discord_roles::discord_roles_service::DiscordRolesServiceIn
 pub async fn api_v0_discord_roles_guild_category_roles(
     State(service): State<Arc<dyn DiscordRolesServiceInfoProvider + Send + Sync>>,
     Path((guild_name, category_name)): Path<(String, String)>,
-) -> Json<Vec<Role>> {
+) -> Json<Arc<[Role]>> {
     Json(service.guild_role_categories_roles(&guild_name, &category_name))
 }
