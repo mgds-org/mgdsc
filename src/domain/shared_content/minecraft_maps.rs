@@ -1,5 +1,6 @@
 use crate::resources::disk_path::checked_child;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
@@ -55,36 +56,53 @@ impl MinecraftMaps {
         self.slugs.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Reads and parses the map metadata for a slug.
+    /// Reads and validates the map metadata for a slug.
     ///
-    /// Returns `None` if the slug is empty or invalid, or if the file does not
-    /// exist or cannot be parsed.
-    pub fn get_by_slug(&self, slug: &str) -> Option<MinecraftMap> {
+    /// Missing files and invalid lookup slugs return `Ok(None)`.
+    pub fn get_by_slug(&self, slug: &str) -> io::Result<Option<MinecraftMap>> {
         if slug.is_empty() {
-            return None;
+            return Ok(None);
         }
+        let Ok(relative) =
+            ResourcesBasePath::MapMetadata.resolve(&format!("{slug}{YAML_EXTENSION}"))
+        else {
+            return Ok(None);
+        };
 
-        let relative = ResourcesBasePath::MapMetadata
-            .resolve(&format!("{slug}{YAML_EXTENSION}"))
-            .ok()?;
-        let yaml_path = checked_child(&self.root, Path::new(&relative)).ok()?;
-        if !yaml_path.is_file() {
-            return None;
-        }
+        let path = self.root.join(&relative);
+        let with_path =
+            |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+        let invalid =
+            |message: &str| with_path(io::Error::new(io::ErrorKind::InvalidData, message));
 
-        match fs::read(&yaml_path) {
-            Ok(bytes) => match Self::parse(&bytes) {
-                Ok(map) => Some(map),
-                Err(error) => {
-                    error!("Error parse slug: {slug}. error message: {error}");
-                    None
-                }
-            },
-            Err(error) => {
-                error!("Error reading slug: {slug}. error message: {error}");
-                None
+        let bytes = match checked_child(&self.root, Path::new(&relative)).and_then(|path| {
+            if !fs::metadata(&path)?.is_file() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "expected a regular file",
+                ));
             }
+            fs::read(path)
+        }) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(with_path(error)),
+        };
+        let map =
+            Self::parse(&bytes).map_err(|error| invalid(&format!("invalid YAML: {error}")))?;
+        if map.slug() != slug {
+            return Err(invalid(&format!(
+                "slug {:?} must match filename slug {slug:?}",
+                map.slug()
+            )));
         }
+        let checksum = map.zip_sha256();
+        if checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(invalid(
+                "zipSha256 must contain exactly 64 hexadecimal characters",
+            ));
+        }
+        Ok(Some(map))
     }
 
     /// Parses raw YAML bytes into a [`MinecraftMap`].
@@ -209,7 +227,7 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
         let dir = TempDir::new();
         let maps = MinecraftMaps::new(dir.path().join("does-not-exist"));
         assert!(maps.slugs().is_empty());
-        assert!(maps.get_by_slug("anything").is_none());
+        assert!(maps.get_by_slug("anything").unwrap().is_none());
     }
 
     #[test]
@@ -218,7 +236,10 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
         write_map(dir.path(), "example-map", true);
 
         let maps = MinecraftMaps::new(dir.path());
-        let map = maps.get_by_slug("example-map").expect("map should parse");
+        let map = maps
+            .get_by_slug("example-map")
+            .unwrap()
+            .expect("map should parse");
 
         assert_eq!(map.slug(), "example-map");
         assert_eq!(map.name(), "Test map");
@@ -241,14 +262,43 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
     }
 
     #[test]
+    fn rejects_mismatched_slug_and_invalid_checksum() {
+        let dir = TempDir::new();
+        write_map(dir.path(), "example", true);
+        let path = dir.path().join("minecraft_maps/example.yaml");
+        let yaml = fs::read_to_string(&path).unwrap();
+        let maps = MinecraftMaps::new(dir.path());
+        let checksum = "0".repeat(64);
+
+        for (invalid_yaml, expected_message) in [
+            (
+                yaml.replace("slug: \"example\"", "slug: \"other\""),
+                "must match filename slug",
+            ),
+            (yaml.replace(&checksum, &"0".repeat(63)), "zipSha256"),
+            (yaml.replace(&checksum, &"g".repeat(64)), "zipSha256"),
+        ] {
+            fs::write(&path, invalid_yaml).unwrap();
+            let error = maps.get_by_slug("example").unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            let message = error.to_string();
+            assert!(message.contains("example.yaml"));
+            assert!(message.contains(expected_message));
+        }
+
+        fs::write(&path, yaml.replace(&checksum, &"A".repeat(64))).unwrap();
+        assert!(maps.get_by_slug("example").unwrap().is_some());
+    }
+
+    #[test]
     fn rejects_unknown_and_invalid_slugs() {
         let dir = TempDir::new();
         write_map(dir.path(), "known", true);
         let maps = MinecraftMaps::new(dir.path());
 
-        assert!(maps.get_by_slug("").is_none());
-        assert!(maps.get_by_slug("unknown").is_none());
-        assert!(maps.get_by_slug("../known").is_none());
-        assert!(maps.get_by_slug("known/../known").is_none());
+        assert!(maps.get_by_slug("").unwrap().is_none());
+        assert!(maps.get_by_slug("unknown").unwrap().is_none());
+        assert!(maps.get_by_slug("../known").unwrap().is_none());
+        assert!(maps.get_by_slug("known/../known").unwrap().is_none());
     }
 }

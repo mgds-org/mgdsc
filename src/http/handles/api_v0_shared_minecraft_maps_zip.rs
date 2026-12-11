@@ -26,7 +26,7 @@ pub async fn api_v0_shared_minecraft_maps_zips(
     Path(slug): Path<String>,
 ) -> Response {
     match state.minecraft_maps.get_minecraft_map_public(&slug) {
-        Some(map) if !map.preview => match state.minecraft_zips.get_minecraft_map_zip(&slug) {
+        Ok(Some(map)) if !map.preview => match state.minecraft_zips.get_minecraft_map_zip(&slug) {
             Some(path_to_zip) => {
                 let Some(filename) = path_to_zip.file_name().and_then(|name| name.to_str()) else {
                     return ApiError::Internal.into_response();
@@ -43,7 +43,8 @@ pub async fn api_v0_shared_minecraft_maps_zips(
             }
             None => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
         },
-        _ => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
+        Err(_) => ApiError::Internal.into_response(),
+        Ok(_) => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
     }
 }
 

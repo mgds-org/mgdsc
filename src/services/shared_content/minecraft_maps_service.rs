@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex, RwLock};
 
-use tracing::info;
+use std::io;
+
+use tracing::{error, info, warn};
 
 use crate::domain::http::api_v0_shared_minecraft_maps_yaml_res::ApiV0SharedMinecraftMapsYamlRes;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
@@ -47,16 +49,26 @@ impl MinecraftMapsService {
     /// maps that exist and are published, and atomically replaces the cached
     /// snapshot with the result.
     fn build_public_slug_list(&self) {
+        let mut errors = 0;
         let public_slugs: Vec<String> = self
             .minecraft_maps
             .slugs()
             .into_iter()
-            .filter(|slug| {
-                self.minecraft_maps
-                    .get_by_slug(slug)
-                    .is_some_and(|map| map.published())
+            .filter(|slug| match self.minecraft_maps.get_by_slug(slug) {
+                Ok(map) => map.is_some_and(|map| map.published()),
+                Err(error) => {
+                    errors += 1;
+                    error!(%error, "Could not index Minecraft map metadata");
+                    false
+                }
             })
             .collect();
+        if errors > 0 {
+            warn!(
+                errors,
+                "Published Minecraft map index omits unreadable or invalid metadata"
+            );
+        }
 
         *self.public_slugs.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(public_slugs);
     }
@@ -82,16 +94,24 @@ impl MinecraftMapsService {
     ///
     /// Returns `None` when the map does not exist or is not published, so the
     /// HTTP layer can answer with `404`.
-    pub fn get_minecraft_map_public(&self, slug: &str) -> Option<ApiV0SharedMinecraftMapsYamlRes> {
-        let minecraft_map = self.minecraft_maps.get_by_slug(slug)?;
+    pub fn get_minecraft_map_public(
+        &self,
+        slug: &str,
+    ) -> io::Result<Option<ApiV0SharedMinecraftMapsYamlRes>> {
+        let Some(minecraft_map) = self.minecraft_maps.get_by_slug(slug).inspect_err(|error| {
+            error!(%error, "Could not load Minecraft map metadata");
+        })?
+        else {
+            return Ok(None);
+        };
 
         // If the map is not published, it must not be visible from outside.
         if !minecraft_map.published() {
             info!("Minecraft map: '{slug}' not published");
-            return None;
+            return Ok(None);
         }
 
-        Some(ApiV0SharedMinecraftMapsYamlRes::from(&minecraft_map))
+        Ok(Some(ApiV0SharedMinecraftMapsYamlRes::from(&minecraft_map)))
     }
 
     /// All map slugs found in the content root, **including unpublished maps**.
@@ -201,6 +221,7 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
 
         let map = service(dir.path())
             .get_minecraft_map_public("alpha")
+            .unwrap()
             .expect("published map should be public");
 
         assert_eq!(map.slug, "alpha");
@@ -216,8 +237,18 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
         write_map(dir.path(), "hidden", false);
         let service = service(dir.path());
 
-        assert!(service.get_minecraft_map_public("hidden").is_none());
-        assert!(service.get_minecraft_map_public("unknown").is_none());
+        assert!(
+            service
+                .get_minecraft_map_public("hidden")
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            service
+                .get_minecraft_map_public("unknown")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

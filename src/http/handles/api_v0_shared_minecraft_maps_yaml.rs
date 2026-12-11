@@ -23,6 +23,7 @@ pub async fn api_v0_shared_minecraft_maps_yaml(
 > {
     service
         .get_minecraft_map_public(&slug)
+        .map_err(|_| ApiError::Internal)?
         .map(Json)
         .ok_or_else(|| ApiError::NotFound(format!("map '{slug}' not found")))
 }
