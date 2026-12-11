@@ -173,6 +173,20 @@ mod tests {
         content: &Path,
         shared: &Path,
     ) -> Router {
+        router_with_catalog(
+            discord_roles,
+            Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
+                content,
+            )))),
+            shared,
+        )
+    }
+
+    fn router_with_catalog(
+        discord_roles: Option<Arc<DiscordRolesService>>,
+        catalog: Arc<MinecraftMapsService>,
+        shared: &Path,
+    ) -> Router {
         let checker = MinecraftServerStatusChecker::new(ConfigMinecraftServersStatusChecker {
             check_duration_in_seconds: 60,
             minecraft_server_to_check: vec![MinecraftServerToCheck {
@@ -184,9 +198,7 @@ mod tests {
         });
 
         init_http(
-            Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
-                content,
-            )))),
+            catalog,
             Arc::new(MinecraftMapsZipsService::new(Arc::new(
                 MinecraftMapsZips::new(shared),
             ))),
@@ -218,6 +230,80 @@ mod tests {
             .await
             .unwrap();
         (status, content_type, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn map_routes_refresh_together_without_restart() {
+        use crate::scheduler::rebuild_index::rebuild_index_scheduler::IndexRebuildable;
+
+        let root = std::env::temp_dir().join(format!(
+            "mgdsc-catalog-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir_all(root.join("minecraft_maps")).unwrap();
+        fs::create_dir_all(root.join("minecraft_maps_zips")).unwrap();
+        fs::write(root.join("minecraft_maps_zips/example-map.zip"), b"archive").unwrap();
+        let path = root.join("minecraft_maps/example-map.yaml");
+        let yaml =
+            include_str!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml");
+        let catalog = Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
+            &root,
+        ))));
+        let router = router_with_catalog(None, catalog.clone(), &root);
+        let list = "/api/v0/shared/minecraft/maps/list";
+        let metadata = "/api/v0/shared/minecraft/maps/example-map/yaml";
+        let zip = "/api/v0/shared/minecraft/maps/example-map/zip";
+
+        for (contents, visible, downloadable) in [
+            (Some(yaml.to_owned()), true, true),
+            (
+                Some(yaml.replace("preview: false", "preview: true")),
+                true,
+                false,
+            ),
+            (
+                Some(yaml.replace("published: true", "published: false")),
+                false,
+                false,
+            ),
+            (Some(yaml.to_owned()), true, true),
+            (None, false, false),
+        ] {
+            if let Some(contents) = contents {
+                fs::write(&path, contents).unwrap();
+            } else {
+                fs::remove_file(&path).unwrap();
+            }
+            let (_, list_during, metadata_during) = tokio::join!(
+                async { catalog.rebuild_index().await.unwrap() },
+                request(router.clone(), list, "GET"),
+                request(router.clone(), metadata, "GET"),
+            );
+            assert_eq!(list_during.0, 200);
+            assert!(matches!(metadata_during.0, 200 | 404));
+            let (_, _, slugs) = request(router.clone(), list, "GET").await;
+            assert_eq!(
+                slugs,
+                if visible {
+                    serde_json::json!(["example-map"])
+                } else {
+                    serde_json::json!([])
+                }
+            );
+            assert_eq!(
+                request(router.clone(), metadata, "GET").await.0,
+                if visible { 200 } else { 404 }
+            );
+            assert_eq!(
+                request(router.clone(), zip, "GET").await.0,
+                if downloadable { 200 } else { 404 }
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

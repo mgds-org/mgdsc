@@ -1,139 +1,111 @@
-use std::sync::{Arc, Mutex, RwLock};
-
+use std::collections::HashMap;
 use std::io;
-
-use tracing::{error, info, warn};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use crate::domain::http::api_v0_shared_minecraft_maps_yaml_res::ApiV0SharedMinecraftMapsYamlRes;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
+use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
 
-/// Public API and business rules for Minecraft map metadata.
-///
-/// Disk access, slug listing and YAML parsing are delegated to
-/// [`MinecraftMaps`]. This service decides which maps are visible to the
-/// outside world and converts stored objects into public response objects.
+const REFRESH_SECONDS: u64 = 5;
+const MAX_SNAPSHOT_AGE: Duration = Duration::from_secs(10);
+
+type PublicMap = ApiV0SharedMinecraftMapsYamlRes;
+
+struct Catalog {
+    scanned_at: Instant,
+    slugs: Arc<Vec<String>>,
+    maps: HashMap<String, io::Result<Arc<PublicMap>>>,
+}
+
+/// Publishes one snapshot for the list, metadata and archive permissions.
+#[derive(Clone)]
 pub struct MinecraftMapsService {
     minecraft_maps: Arc<MinecraftMaps>,
-    /// Cached snapshot of the slugs of published maps.
-    ///
-    /// The snapshot is always replaced as a whole, never modified in place, so
-    /// readers see either the previous or the new list and never a partially
-    /// built one.
-    public_slugs: RwLock<Arc<Vec<String>>>,
-    /// Serializes rebuilds so two concurrent scans cannot publish their
-    /// results out of order.
-    rebuild_lock: Mutex<()>,
+    catalog: Arc<RwLock<Arc<Catalog>>>,
+    rebuild_lock: Arc<Mutex<()>>,
 }
 
 impl MinecraftMapsService {
-    /// Creates a service backed by an existing map store and immediately builds
-    /// the cached list of published slugs, so
-    /// [`Self::get_minecraft_maps_public_list`] is usable right after
-    /// construction.
-    ///
-    /// Building the list reads and parses the YAML of every map, so the
-    /// construction cost grows with the number of maps.
     pub fn new(minecraft_maps: Arc<MinecraftMaps>) -> Self {
-        let service = Self {
+        let catalog = Self::scan(&minecraft_maps, false);
+        Self {
             minecraft_maps,
-            public_slugs: RwLock::new(Arc::new(Vec::new())),
-            rebuild_lock: Mutex::new(()),
-        };
-        service.build_public_slug_list();
-        service
+            catalog: Arc::new(RwLock::new(Arc::new(catalog))),
+            rebuild_lock: Arc::new(Mutex::new(())),
+        }
     }
 
-    /// Rebuilds the cached list of published slugs from the store.
-    ///
-    /// Walks every slug returned by [`MinecraftMaps::slugs`], keeps only the
-    /// maps that exist and are published, and atomically replaces the cached
-    /// snapshot with the result.
-    fn build_public_slug_list(&self) {
-        let mut errors = 0;
-        let public_slugs: Vec<String> = self
-            .minecraft_maps
-            .slugs()
-            .into_iter()
-            .filter(|slug| match self.minecraft_maps.get_by_slug(slug) {
-                Ok(map) => map.is_some_and(|map| map.published()),
-                Err(error) => {
-                    errors += 1;
-                    error!(%error, "Could not index Minecraft map metadata");
-                    false
+    fn scan(store: &MinecraftMaps, rescan: bool) -> Catalog {
+        let scanned_at = Instant::now();
+        if rescan {
+            store.rebuild_slug_list();
+        }
+        let mut slugs = Vec::new();
+        let mut maps = HashMap::new();
+        for slug in store.slugs() {
+            match store.get_by_slug(&slug) {
+                Ok(Some(map)) if map.published() => {
+                    slugs.push(slug.clone());
+                    maps.insert(slug, Ok(Arc::new(PublicMap::from(&map))));
                 }
-            })
-            .collect();
-        if errors > 0 {
-            warn!(
-                errors,
-                "Published Minecraft map index omits unreadable or invalid metadata"
-            );
+                Err(error) => {
+                    tracing::error!(%error, "Could not index Minecraft map metadata");
+                    maps.insert(slug, Err(error));
+                }
+                Ok(_) => {}
+            }
         }
-
-        *self.public_slugs.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(public_slugs);
+        Catalog {
+            scanned_at,
+            slugs: Arc::new(slugs),
+            maps,
+        }
     }
 
-    // region public api
-
-    /// Rescans the content root and refreshes the cached list of published
-    /// slugs.
-    ///
-    /// First asks the underlying [`MinecraftMaps`] to rebuild its own slug list,
-    /// then rebuilds the public snapshot from it. Rebuilds are serialized so
-    /// concurrent callers cannot publish their results out of order; readers of
-    /// [`Self::get_minecraft_maps_public_list`] are not blocked and keep seeing
-    /// the previous snapshot until the new one is ready.
-    pub fn rebuild_minecraft_maps_slug_list(&self) {
+    fn rebuild_minecraft_maps_slug_list(&self) {
         let _guard = self.rebuild_lock.lock().unwrap_or_else(|e| e.into_inner());
-        self.minecraft_maps.rebuild_slug_list();
-        self.build_public_slug_list();
-    }
-
-    /// Returns the public representation of a map if it exists and is
-    /// published.
-    ///
-    /// Returns `None` when the map does not exist or is not published, so the
-    /// HTTP layer can answer with `404`.
-    pub fn get_minecraft_map_public(
-        &self,
-        slug: &str,
-    ) -> io::Result<Option<ApiV0SharedMinecraftMapsYamlRes>> {
-        let Some(minecraft_map) = self.minecraft_maps.get_by_slug(slug).inspect_err(|error| {
-            error!(%error, "Could not load Minecraft map metadata");
-        })?
-        else {
-            return Ok(None);
+        let catalog = Arc::new(Self::scan(&self.minecraft_maps, true));
+        let previous = {
+            let mut current = self.catalog.write().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(&mut *current, catalog)
         };
+        drop(previous);
+    }
 
-        // If the map is not published, it must not be visible from outside.
-        if !minecraft_map.published() {
-            info!("Minecraft map: '{slug}' not published");
-            return Ok(None);
+    fn snapshot(&self) -> io::Result<Arc<Catalog>> {
+        let snapshot = Arc::clone(&self.catalog.read().unwrap_or_else(|e| e.into_inner()));
+        if snapshot.scanned_at.elapsed() >= MAX_SNAPSHOT_AGE {
+            return Err(io::Error::other("Minecraft map catalog is stale"));
         }
-
-        Ok(Some(ApiV0SharedMinecraftMapsYamlRes::from(&minecraft_map)))
+        Ok(snapshot)
     }
 
-    /// All map slugs found in the content root, **including unpublished maps**.
-    ///
-    /// This is the raw list as returned by the store and is not filtered by
-    /// visibility, so it must not be exposed to outside callers. Use
-    /// [`Self::get_minecraft_maps_public_list`] for the list that is safe to
-    /// publish.
-    pub fn get_minecraft_maps_list(&self) -> Vec<String> {
-        self.minecraft_maps.slugs()
+    pub fn get_minecraft_map_public(&self, slug: &str) -> io::Result<Option<Arc<PublicMap>>> {
+        match self.snapshot()?.maps.get(slug) {
+            Some(Ok(map)) => Ok(Some(Arc::clone(map))),
+            Some(Err(error)) => Err(io::Error::new(error.kind(), error.to_string())),
+            None => Ok(None),
+        }
     }
 
-    /// Slug list exposed to the public API, i.e. the maps that are published
-    /// and therefore visible from outside.
-    ///
-    /// The returned vector is a cached snapshot built at construction time and
-    /// refreshed by [`Self::rebuild_minecraft_maps_slug_list`].
-    pub fn get_minecraft_maps_public_list(&self) -> Arc<Vec<String>> {
-        Arc::clone(&self.public_slugs.read().unwrap_or_else(|e| e.into_inner()))
+    pub fn get_minecraft_maps_public_list(&self) -> io::Result<Arc<Vec<String>>> {
+        Ok(Arc::clone(&self.snapshot()?.slugs))
+    }
+}
+
+impl IndexRebuildable for MinecraftMapsService {
+    fn rebuild_index(&self) -> RebuildFuture<'_> {
+        let service = self.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || service.rebuild_minecraft_maps_slug_list()).await?;
+            Ok(())
+        })
     }
 
-    // endregion
+    fn rebuild_index_duration_in_seconds(&self) -> u64 {
+        REFRESH_SECONDS
+    }
 }
 
 #[cfg(test)]
@@ -210,8 +182,10 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
 
         let service = service(dir.path());
 
-        assert_eq!(service.get_minecraft_maps_list(), ["alpha", "beta"]);
-        assert_eq!(*service.get_minecraft_maps_public_list(), ["alpha"]);
+        assert_eq!(
+            *service.get_minecraft_maps_public_list().unwrap(),
+            ["alpha"]
+        );
     }
 
     #[test]
@@ -256,11 +230,17 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
         let dir = TempDir::new();
         write_map(dir.path(), "alpha", true);
         let service = service(dir.path());
-        assert_eq!(*service.get_minecraft_maps_public_list(), ["alpha"]);
+        assert_eq!(
+            *service.get_minecraft_maps_public_list().unwrap(),
+            ["alpha"]
+        );
 
         write_map(dir.path(), "beta", true);
         service.rebuild_minecraft_maps_slug_list();
 
-        assert_eq!(*service.get_minecraft_maps_public_list(), ["alpha", "beta"]);
+        assert_eq!(
+            *service.get_minecraft_maps_public_list().unwrap(),
+            ["alpha", "beta"]
+        );
     }
 }
