@@ -1,15 +1,12 @@
 use serde::Deserialize;
 
-/// Resource roots and caching limits.
-///
-/// Maps the `resources` section of the YAML config. Every field is mandatory,
-/// and `max_cacheable_size` uses `u64`, so a negative value fails during
-/// deserialization.
+/// Configured roots for runtime resources.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConfigResources {
-    /// Upper bound in bytes for a resource to be eligible for caching.
-    pub max_cacheable_size: u64,
+    /// Legacy setting accepted for compatibility with existing configs.
+    #[serde(rename = "maxCacheableSize", default)]
+    _legacy_max_cacheable_size: u64,
 
     /// Templates and static assets served by nginx (HTML, CSS, JS, images,
     /// partials).

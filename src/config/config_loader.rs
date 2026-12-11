@@ -123,7 +123,6 @@ mod tests {
         let config = ConfigLoader::new().load_default().unwrap();
 
         assert_eq!(config.http.port, 8080);
-        assert_eq!(config.resources.max_cacheable_size, 104_857_600);
         assert_eq!(config.resources.static_base_path, "data/static/");
         assert_eq!(config.resources.content_base_path, "data/content/");
         assert_eq!(config.resources.shared_base_path, "data/shared/");
@@ -460,7 +459,6 @@ minecraft_servers_status_checker:
         let _ = std::fs::remove_file(&path);
 
         assert_eq!(config.http.port, 9090);
-        assert_eq!(config.resources.max_cacheable_size, 42);
         assert_eq!(config.resources.static_base_path, "/srv/static/");
         assert!(config.discord_roles.guilds.is_empty());
         assert_eq!(
