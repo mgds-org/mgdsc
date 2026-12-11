@@ -236,12 +236,13 @@ mod tests {
         fs::create_dir_all(shared.join("minecraft_maps_zips")).unwrap();
 
         let cases = [
-            ("downloadable", true, false, true),
-            ("missing-archive", true, false, false),
-            ("preview", true, true, true),
-            ("unpublished", false, false, true),
+            ("downloadable", "downloadable", true, false, true),
+            ("map #雪", "map%20%23%E9%9B%AA", true, false, true),
+            ("missing-archive", "missing-archive", true, false, false),
+            ("preview", "preview", true, true, true),
+            ("unpublished", "unpublished", false, false, true),
         ];
-        for (slug, published, preview, archive) in cases {
+        for (slug, _, published, preview, archive) in cases {
             let yaml = include_str!(
                 "../resources_data/examples/minecraft_maps/minecraft_map.example.yaml"
             )
@@ -270,15 +271,15 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(
             body,
-            serde_json::json!(["downloadable", "missing-archive", "preview"])
+            serde_json::json!(["downloadable", "map #雪", "missing-archive", "preview"])
         );
 
-        for (slug, published, preview, archive) in cases {
+        for (slug, encoded_slug, published, preview, archive) in cases {
             let response = router
                 .clone()
                 .oneshot(
                     Request::builder()
-                        .uri(format!("/api/v0/shared/minecraft/maps/{slug}/zip"))
+                        .uri(format!("/api/v0/shared/minecraft/maps/{encoded_slug}/zip"))
                         .body(Body::empty())
                         .unwrap(),
                 )
@@ -290,9 +291,13 @@ mod tests {
                 if downloadable { 200 } else { 404 },
                 "{slug}"
             );
+            let expected = format!("/_internal/minecraft-map-archives/{encoded_slug}.zip");
             assert_eq!(
-                response.headers().contains_key("x-accel-redirect"),
-                downloadable,
+                response
+                    .headers()
+                    .get("x-accel-redirect")
+                    .map(|value| value.to_str().unwrap()),
+                downloadable.then_some(expected.as_str()),
                 "{slug}"
             );
         }
