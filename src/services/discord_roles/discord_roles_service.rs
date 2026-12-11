@@ -6,10 +6,7 @@ use tracing::{debug, warn};
 use mgdsl_discord_roles::{DiscordRolesFilterMethod, FilterError, MgdslDiscordRoles};
 use serenity::{
     http::Http,
-    model::{
-        guild::Role,
-        id::{GuildId, RoleId},
-    },
+    model::{guild::Role, id::GuildId},
 };
 use tokio::sync::Mutex;
 
@@ -18,8 +15,7 @@ use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable,
 /// The configured server name, such as `mgds`.
 pub type GuildName = String;
 pub type CategoryName = String;
-pub type RolesIndex = HashMap<RoleId, Role>;
-pub type GuildRolesIndex = HashMap<CategoryName, RolesIndex>;
+pub type GuildRolesIndex = HashMap<CategoryName, Arc<[Role]>>;
 pub type GuildBuildConfig = HashMap<CategoryName, DiscordRolesFilterMethod>;
 
 pub trait DiscordRolesServiceInfoProvider {
@@ -28,7 +24,7 @@ pub trait DiscordRolesServiceInfoProvider {
     /// Returns all guild roles categories in index.
     fn guild_role_categories(&self, guild_name: &str) -> Vec<CategoryName>;
     /// Returns all roles in one category of one guild from index.
-    fn guild_role_categories_roles(&self, guild_name: &str, category_name: &str) -> Vec<Role>;
+    fn guild_role_categories_roles(&self, guild_name: &str, category_name: &str) -> Arc<[Role]>;
 }
 
 pub struct GuildRoles {
@@ -45,9 +41,15 @@ impl GuildRoles {
     }
 }
 
+#[derive(Default)]
+struct RolesSnapshot {
+    guilds: HashMap<GuildName, Arc<GuildRolesIndex>>,
+    refreshed_at: Option<Instant>,
+}
+
 pub struct DiscordRolesService {
     guilds_build_config: HashMap<GuildName, GuildRoles>,
-    guilds_roles_index: RwLock<HashMap<GuildName, Arc<GuildRolesIndex>>>,
+    snapshot: RwLock<RolesSnapshot>,
     rebuild_lock: Mutex<()>,
     serenity: Http,
     check_duration: u64,
@@ -61,7 +63,7 @@ impl DiscordRolesService {
     ) -> Self {
         Self {
             guilds_build_config,
-            guilds_roles_index: RwLock::new(HashMap::new()),
+            snapshot: RwLock::default(),
             rebuild_lock: Mutex::new(()),
             serenity,
             check_duration,
@@ -69,9 +71,10 @@ impl DiscordRolesService {
     }
 
     fn guild_roles(&self, guild_name: &str) -> Option<Arc<GuildRolesIndex>> {
-        self.guilds_roles_index
+        self.snapshot
             .read()
             .unwrap()
+            .guilds
             .get(guild_name)
             .cloned()
     }
@@ -81,7 +84,36 @@ impl DiscordRolesService {
         let _guard = self.rebuild_lock.lock().await;
         let started = Instant::now();
 
-        // Preallocate the replacement index for all configured guilds to avoid growing it in the loop.
+        let index = self.build_roles_index().await.inspect_err(|_| {
+            let refreshed_at = self.snapshot.read().unwrap().refreshed_at;
+            warn!(
+                ready = refreshed_at.is_some(),
+                snapshot_age_seconds = ?refreshed_at.map(|at| at.elapsed().as_secs()),
+                "Discord role refresh failed"
+            );
+        })?;
+        let previous = {
+            let mut snapshot = self.snapshot.write().unwrap();
+            std::mem::replace(
+                &mut *snapshot,
+                RolesSnapshot {
+                    guilds: index,
+                    refreshed_at: Some(Instant::now()),
+                },
+            )
+        };
+        drop(previous);
+        debug!(
+            guilds = self.guilds_build_config.len(),
+            elapsed_ms = started.elapsed().as_millis(),
+            "Discord roles index rebuilt"
+        );
+        Ok(())
+    }
+
+    async fn build_roles_index(
+        &self,
+    ) -> Result<HashMap<GuildName, Arc<GuildRolesIndex>>, Box<FilterError>> {
         let mut index = HashMap::with_capacity(self.guilds_build_config.len());
 
         // Fetch and categorize roles for each configured guild.
@@ -98,42 +130,22 @@ impl DiscordRolesService {
                 warn!(%guild_name, guild_id = %config.guild_id, error = %err, "Failed to filter Discord roles");
             })?;
 
-            // Index the roles in each category by role ID.
-            let mut guild_index = HashMap::new();
-
-            for (category, roles) in categories {
-                let mut roles_index = HashMap::new();
-
-                for role in roles {
-                    roles_index.insert(role.id, role);
-                }
-
-                guild_index.insert(category, roles_index);
-            }
-
-            // Add the guild's role index to the replacement index.
+            let guild_index = categories
+                .into_iter()
+                .map(|(category, roles)| (category, Arc::from(roles)))
+                .collect();
             index.insert(guild_name.clone(), Arc::new(guild_index));
         }
-
-        {
-            let mut guard = self.guilds_roles_index.write().unwrap();
-
-            *guard = index;
-        }
-        debug!(
-            guilds = self.guilds_build_config.len(),
-            elapsed_ms = started.elapsed().as_millis(),
-            "Discord roles index rebuilt"
-        );
-        Ok(())
+        Ok(index)
     }
 }
 
 impl DiscordRolesServiceInfoProvider for DiscordRolesService {
     fn guilds(&self) -> Vec<GuildName> {
-        self.guilds_roles_index
+        self.snapshot
             .read()
             .unwrap()
+            .guilds
             .keys()
             .cloned()
             .collect()
@@ -145,13 +157,9 @@ impl DiscordRolesServiceInfoProvider for DiscordRolesService {
             .unwrap_or_default()
     }
 
-    fn guild_role_categories_roles(&self, guild_name: &str, category_name: &str) -> Vec<Role> {
+    fn guild_role_categories_roles(&self, guild_name: &str, category_name: &str) -> Arc<[Role]> {
         self.guild_roles(guild_name)
-            .and_then(|guild| {
-                guild
-                    .get(category_name)
-                    .map(|roles| roles.values().cloned().collect())
-            })
+            .and_then(|guild| guild.get(category_name).cloned())
             .unwrap_or_default()
     }
 }
@@ -171,7 +179,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use axum::{Json, Router, extract::Path, routing::get};
-    use serenity::http::HttpBuilder;
+    use serenity::{http::HttpBuilder, model::id::RoleId};
     use tokio::net::TcpListener;
 
     use super::*;
@@ -186,7 +194,7 @@ mod tests {
 
     #[tokio::test]
     async fn refreshes_all_guilds_and_preserves_the_index_on_filter_error() {
-        let remove_separator = Arc::new(AtomicBool::new(false));
+        let remove_separator = Arc::new(AtomicBool::new(true));
         let app = Router::new().route(
             "/api/v10/guilds/{guild_id}/roles",
             get({
@@ -242,24 +250,43 @@ mod tests {
             ),
         ]);
         let service = DiscordRolesService::new(guilds, http, 1200).await;
+        assert!(service.rebuild_index().await.is_err());
+        assert!(service.guilds().is_empty());
+        assert!(service.snapshot.read().unwrap().refreshed_at.is_none());
+
+        remove_separator.store(false, Ordering::Relaxed);
         service.rebuild_index().await.unwrap();
+        let refreshed_at = service.snapshot.read().unwrap().refreshed_at;
+        assert!(refreshed_at.is_some());
 
         let first = service.guild_roles("first").unwrap();
         let second = service.guild_roles("second").unwrap();
         assert_eq!(
-            first["games"].keys().copied().collect::<Vec<_>>(),
+            first["games"]
+                .iter()
+                .map(|role| role.id)
+                .collect::<Vec<_>>(),
             [RoleId::new(10)]
         );
         assert_eq!(
-            second["games"].keys().copied().collect::<Vec<_>>(),
+            second["games"]
+                .iter()
+                .map(|role| role.id)
+                .collect::<Vec<_>>(),
             [RoleId::new(21)]
         );
+
+        assert!(Arc::ptr_eq(
+            &first["games"],
+            &service.guild_role_categories_roles("first", "games"),
+        ));
 
         remove_separator.store(true, Ordering::Relaxed);
         assert!(matches!(
             *service.rebuild_roles_info().await.unwrap_err(),
             FilterError::MissingSeparator { .. }
         ));
+        assert_eq!(service.snapshot.read().unwrap().refreshed_at, refreshed_at);
         assert!(Arc::ptr_eq(&first, &service.guild_roles("first").unwrap()));
         assert!(Arc::ptr_eq(
             &second,
