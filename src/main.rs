@@ -105,8 +105,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
     // init rebuild_index service.
-    let mut services_to_rebuild: Vec<Arc<dyn IndexRebuildable>> =
-        vec![minecraft_servers_status_checker.clone()];
+    let mut services_to_rebuild: Vec<Arc<dyn IndexRebuildable>> = vec![
+        minecraft_servers_status_checker.clone(),
+        minecraft_maps_service.clone(),
+    ];
     if let Some(service) = &discord_roles_service {
         services_to_rebuild.push(service.clone());
     }

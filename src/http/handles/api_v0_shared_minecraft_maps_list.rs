@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use crate::http::error::ApiError;
+
 use axum::{Json, extract::State};
 
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
@@ -11,6 +13,9 @@ use crate::services::shared_content::minecraft_maps_service::MinecraftMapsServic
 /// unpublished maps are never exposed to outside callers.
 pub async fn api_v0_shared_minecraft_maps_list(
     State(service): State<Arc<MinecraftMapsService>>,
-) -> Json<Vec<String>> {
-    Json(service.get_minecraft_maps_public_list().as_ref().clone())
+) -> Result<Json<Arc<Vec<String>>>, ApiError> {
+    service
+        .get_minecraft_maps_public_list()
+        .map(Json)
+        .map_err(|_| ApiError::Internal)
 }
