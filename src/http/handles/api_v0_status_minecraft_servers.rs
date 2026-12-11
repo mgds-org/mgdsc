@@ -34,7 +34,7 @@ pub async fn api_v0_status_minecraft_servers_list(
 
 #[derive(Serialize)]
 pub struct ServersList {
-    pub servers: Vec<String>,
+    pub servers: Arc<Vec<String>>,
 }
 
 /// `GET /api/v0/status/minecraft/servers`
