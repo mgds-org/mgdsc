@@ -265,6 +265,7 @@ mod tests {
             }
         }
 
+        fs::write(content.join("minecraft_maps/corrupt.yaml"), "slug: [").unwrap();
         let router = router_with_maps(None, &content, &shared);
         let (status, _, body) =
             request(router.clone(), "/api/v0/shared/minecraft/maps/list", "GET").await;
@@ -300,6 +301,17 @@ mod tests {
                 downloadable.then_some(expected.as_str()),
                 "{slug}"
             );
+        }
+        for endpoint in ["yaml", "zip"] {
+            for (slug, expected_status, code) in [
+                ("unknown", 404, "not_found"),
+                ("corrupt", 500, "internal_error"),
+            ] {
+                let path = format!("/api/v0/shared/minecraft/maps/{slug}/{endpoint}");
+                let (status, _, body) = request(router.clone(), &path, "GET").await;
+                assert_eq!(status, expected_status, "{path}");
+                assert_eq!(body["error"], code, "{path}");
+            }
         }
         fs::remove_dir_all(root).unwrap();
     }

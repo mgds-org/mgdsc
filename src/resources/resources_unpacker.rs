@@ -296,7 +296,7 @@ mod tests {
         symlink(&outside, roots.content_root.join("minecraft_maps")).unwrap();
         let maps = MinecraftMaps::new(&roots.content_root);
         assert!(maps.slugs().is_empty());
-        assert!(maps.get_by_slug("linked").is_none());
+        assert!(maps.get_by_slug("linked").is_err());
 
         let loader = ResourcesLoader::with_order(&roots.content_root, LookupOrder::DiskOnly);
         assert!(loader.list_resources("minecraft_maps").is_empty());
