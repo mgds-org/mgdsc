@@ -105,15 +105,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
     // init rebuild_index service.
-    let mut services_to_rebuild: Vec<Arc<dyn IndexRebuildable>> = vec![
-        minecraft_servers_status_checker.clone(),
-        minecraft_maps_service.clone(),
+    let mut services_to_rebuild: Vec<(&str, Arc<dyn IndexRebuildable>)> = vec![
+        (
+            "minecraft_servers",
+            minecraft_servers_status_checker.clone(),
+        ),
+        ("minecraft_maps", minecraft_maps_service.clone()),
     ];
     if let Some(service) = &discord_roles_service {
-        services_to_rebuild.push(service.clone());
+        services_to_rebuild.push(("discord_roles", service.clone()));
     }
-    let _rebuild_tasks =
-        RebuildIndexScheduler::new(services_to_rebuild).start_rebuild_index_thread()?;
 
     // init http layer.
     let svr = init_http(
@@ -124,7 +125,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.http.port)).await?;
     info!("Listening on http://{}", listener.local_addr()?);
-    axum::serve(listener, svr).await?;
+    let mut rebuild_tasks = RebuildIndexScheduler::new(services_to_rebuild).start()?;
+    tokio::select! {
+        result = axum::serve(listener, svr) => result?,
+        error = rebuild_tasks.wait_for_exit() => return Err(error.into()),
+    }
 
     Ok(())
 }
