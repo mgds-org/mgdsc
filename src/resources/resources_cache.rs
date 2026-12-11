@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -241,10 +242,10 @@ impl ResourcesCache {
         resource_type: ResourceType,
         path: &str,
         policy: CachePolicy,
-    ) -> Result<Option<Vec<u8>>, ResourcesError> {
+    ) -> Result<Option<Arc<Vec<u8>>>, ResourcesError> {
         Ok(self
             .get(resource_type, path, policy)?
-            .map(|entry| entry.data.as_ref().clone()))
+            .map(|entry| entry.data))
     }
 
     /// Gets the resource decoded as UTF-8 text.
@@ -255,12 +256,11 @@ impl ResourcesCache {
         policy: CachePolicy,
     ) -> Result<Option<String>, ResourcesError> {
         Ok(self
-            .get_binary(resource_type, path, policy)?
-            .map(|data| String::from_utf8_lossy(&data).into_owned()))
+            .get(resource_type, path, policy)?
+            .map(|entry| String::from_utf8_lossy(&entry.data).into_owned()))
     }
 
-    /// Checks whether a resource exists without retaining its bytes for
-    /// [`ResourceType::Shared`].
+    /// Checks current resource availability without populating the cache.
     pub fn exists(&self, resource_type: ResourceType, path: &str) -> Result<bool, ResourcesError> {
         if matches!(
             resource_type,
@@ -271,10 +271,11 @@ impl ResourcesCache {
         if path.is_empty() {
             return Ok(false);
         }
-        if resource_type == ResourceType::Shared {
-            return Ok(self.loader(resource_type)?.exists(path));
-        }
-        Ok(self.get(resource_type, path, CachePolicy::Cache)?.is_some())
+        Ok(self.loader(resource_type)?.exists(path))
+    }
+
+    pub(crate) fn open_shared(&self, path: &str) -> Result<Option<File>, ResourcesError> {
+        Ok(self.loader(ResourceType::Shared)?.open_disk(path)?)
     }
 
     /// Returns the resources available under the given directory of a type.
@@ -330,7 +331,7 @@ impl ResourcesCache {
     }
 
     /// Gets [`ResourceType::Static`] binary data with the default policy.
-    pub fn get_static_binary(&self, path: &str) -> Result<Option<Vec<u8>>, ResourcesError> {
+    pub fn get_static_binary(&self, path: &str) -> Result<Option<Arc<Vec<u8>>>, ResourcesError> {
         self.get_binary(ResourceType::Static, path, CachePolicy::Cache)
     }
 
@@ -432,6 +433,31 @@ mod tests {
         assert!(cache.get_static("does/not/exist").unwrap().is_none());
         assert!(cache.is_static_cached("does/not/exist"));
     }
+    #[test]
+    fn existence_is_checked_without_caching_and_binary_reads_share_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ResourcesCache::new(
+            HashMap::from([(ResourceType::Static, dir.path().to_owned())]),
+            DEFAULT_MAX_CACHEABLE_SIZE,
+        )
+        .unwrap();
+        let path = dir.path().join("text.txt");
+        std::fs::write(&path, b"hello \xff").unwrap();
+        assert!(cache.exists_static("text.txt").unwrap());
+        assert!(!cache.is_static_cached("text.txt"));
+
+        let bytes = cache.get_static_binary("text.txt").unwrap().unwrap();
+        let entry = cache.get_static("text.txt").unwrap().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&bytes, &entry.data));
+        assert_eq!(
+            cache.get_static_text("text.txt").unwrap().unwrap(),
+            "hello �"
+        );
+
+        std::fs::remove_file(path).unwrap();
+        assert!(!cache.exists_static("text.txt").unwrap());
+    }
+
     #[test]
     fn evicts_by_byte_budget_and_entry_limit() {
         let dir = tempfile::tempdir().unwrap();

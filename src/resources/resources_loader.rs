@@ -1,3 +1,5 @@
+use std::fs::File;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use rust_embed::RustEmbed;
@@ -121,20 +123,13 @@ impl ResourcesLoader {
             return Vec::new();
         }
 
-        match self.order {
-            // A disk-only deployment lists disk-only: the embedded tree is a
-            // template source the unpacker consumed at startup, not a live
-            // second tree.
-            LookupOrder::DiskOnly => self.list_from_disk(&base_path),
-            LookupOrder::ClasspathFirst => merge(
-                self.list_classpath(&base_path),
-                self.list_from_disk(&base_path),
-            ),
-            LookupOrder::DiskFirst => merge(
-                self.list_from_disk(&base_path),
-                self.list_classpath(&base_path),
-            ),
+        if self.order == LookupOrder::DiskOnly {
+            return self.list_from_disk(&base_path, true);
         }
+
+        let mut merged = self.list_from_disk(&base_path, false);
+        merged.extend(classpath_files(&base_path));
+        sort_unique(merged)
     }
 
     /// Lists the resources embedded in the binary only.
@@ -147,13 +142,23 @@ impl ResourcesLoader {
             return Vec::new();
         }
 
-        let mut result: Vec<String> = EmbeddedResources::iter()
-            .map(|path| path.into_owned())
-            .filter(|path| path.starts_with(&base_path))
-            .collect();
-        result.sort();
-        result.dedup();
-        result
+        sort_unique(classpath_files(&base_path).collect())
+    }
+
+    /// Opens a regular disk resource without reading it into memory.
+    pub(crate) fn open_disk(&self, path: &str) -> io::Result<Option<File>> {
+        if !is_safe_resource_path(path) {
+            return Ok(None);
+        }
+        let Some(file) = self.resolve_on_disk(path) else {
+            return Ok(None);
+        };
+        match File::open(file) {
+            Ok(file) if file.metadata()?.is_file() => Ok(Some(file)),
+            Ok(_) => Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Reads a resource from disk.
@@ -165,7 +170,7 @@ impl ResourcesLoader {
     /// Checks whether a resource exists in the embedded resources without
     /// reading its contents.
     fn exists_on_classpath(&self, path: &str) -> bool {
-        EmbeddedResources::get(path).is_some()
+        EmbeddedResources::iter().any(|name| name == path)
     }
 
     fn resolve_on_disk(&self, path: &str) -> Option<PathBuf> {
@@ -175,12 +180,12 @@ impl ResourcesLoader {
     }
 
     /// Lists all files of a directory inside the on-disk override root.
-    fn list_from_disk(&self, base_path: &str) -> Vec<String> {
+    fn list_from_disk(&self, base_path: &str, sorted: bool) -> Vec<String> {
         let Ok(dir) = super::disk_path::checked_child(&self.override_root, Path::new(base_path))
         else {
             return Vec::new();
         };
-        list_from_directory(&dir, base_path)
+        list_from_directory(&dir, base_path, sorted)
     }
 }
 
@@ -234,19 +239,23 @@ fn with_trailing_slash(base_path: &str) -> String {
     }
 }
 
-fn merge(first: Vec<String>, second: Vec<String>) -> Vec<String> {
-    let mut merged = first;
-    merged.extend(second);
-    merged.sort();
-    merged.dedup();
-    merged
+fn classpath_files(base_path: &str) -> impl Iterator<Item = String> + '_ {
+    EmbeddedResources::iter()
+        .filter(move |path| path.starts_with(base_path))
+        .map(|path| path.into_owned())
+}
+
+fn sort_unique(mut files: Vec<String>) -> Vec<String> {
+    files.sort_unstable();
+    files.dedup();
+    files
 }
 
 /// Lists files under a directory on the filesystem, recursively.
 ///
 /// Subdirectories are kept in the result (e.g. `html/partials/head.html`), so
 /// a directory listing matches what the embedded tree reports.
-fn list_from_directory(dir: &Path, base_path: &str) -> Vec<String> {
+fn list_from_directory(dir: &Path, base_path: &str, sorted: bool) -> Vec<String> {
     fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -266,7 +275,9 @@ fn list_from_directory(dir: &Path, base_path: &str) -> Vec<String> {
 
     let mut files = Vec::new();
     walk(dir, &mut files);
-    files.sort();
+    if sorted {
+        files.sort_unstable();
+    }
 
     files
         .into_iter()
@@ -292,6 +303,34 @@ mod tests {
         }
         for path in ["html/index.html", "html/", "a/b/c.txt"] {
             assert!(is_safe_resource_path(path), "{path:?} should be accepted");
+        }
+    }
+
+    #[test]
+    fn merged_list_is_sorted_and_each_override_appears_once() {
+        use super::{LookupOrder, ResourcesLoader};
+
+        let root = tempfile::tempdir().unwrap();
+        let examples = root.path().join("examples/minecraft_maps");
+        std::fs::create_dir_all(&examples).unwrap();
+        for filename in ["z.yaml", "minecraft_map.example.yaml", "a.yaml"] {
+            std::fs::write(examples.join(filename), b"override").unwrap();
+        }
+
+        for order in [
+            LookupOrder::DiskFirst,
+            LookupOrder::ClasspathFirst,
+            LookupOrder::DiskOnly,
+        ] {
+            let loader = ResourcesLoader::with_order(root.path(), order);
+            assert_eq!(
+                loader.list_resources("examples/minecraft_maps"),
+                [
+                    "examples/minecraft_maps/a.yaml",
+                    "examples/minecraft_maps/minecraft_map.example.yaml",
+                    "examples/minecraft_maps/z.yaml",
+                ]
+            );
         }
     }
 

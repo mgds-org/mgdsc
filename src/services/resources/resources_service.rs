@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use axum::body::Body;
+use tokio_util::io::ReaderStream;
+
 use crate::resources::error::ResourcesError;
 use crate::resources::resource_type::ResourceType;
 use crate::resources::resources_base_path::ResourcesBasePath;
@@ -35,13 +38,15 @@ pub struct ResourceData {
 /// anything outside its own resource directory. Raw-path access is deliberately
 /// not part of this API.
 pub struct ResourcesService {
-    cache: ResourcesCache,
+    cache: Arc<ResourcesCache>,
 }
 
 impl ResourcesService {
     /// Creates a new service backed by the given cache.
     pub fn new(cache: ResourcesCache) -> Self {
-        Self { cache }
+        Self {
+            cache: Arc::new(cache),
+        }
     }
 
     /// Loads a single file of a resource directory together with its ETag and
@@ -70,6 +75,21 @@ impl ResourcesService {
             etag: entry.etag,
             content_type: Self::detect_mime_type(name),
         }))
+    }
+
+    /// Opens a shared map archive as an HTTP body backed by an open file.
+    /// The caller supplies the response headers, including its content type.
+    pub async fn stream_archive(&self, name: &str) -> Result<Option<Body>, ResourcesError> {
+        if name.is_empty() {
+            return Ok(None);
+        }
+
+        let path = ResourcesBasePath::MapArchives.resolve(name)?;
+        let cache = Arc::clone(&self.cache);
+        let file = tokio::task::spawn_blocking(move || cache.open_shared(&path))
+            .await
+            .map_err(|error| ResourcesError::Io(error.to_string()))??;
+        Ok(file.map(|file| Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file)))))
     }
 
     /// Detects the MIME type from a file extension.
@@ -153,7 +173,7 @@ impl ResourcesService {
         &self,
         base_path: ResourcesBasePath,
         name: &str,
-    ) -> Result<Option<Vec<u8>>, ResourcesError> {
+    ) -> Result<Option<Arc<Vec<u8>>>, ResourcesError> {
         require_servable(base_path)?;
         if name.is_empty() {
             return Ok(None);
@@ -188,6 +208,63 @@ fn file_extension(filename: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::ResourcesService;
+
+    #[tokio::test]
+    async fn streams_archive_in_chunks_with_matching_contents() {
+        use futures_util::StreamExt;
+        use std::collections::HashMap;
+
+        use super::{ResourceType, ResourcesBasePath, ResourcesCache, ResourcesError};
+
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("shared");
+        let archives = shared.join("minecraft_maps_zips");
+        std::fs::create_dir_all(&archives).unwrap();
+        let contents = b"archive bytes".repeat(10_000);
+        std::fs::write(archives.join("map.zip"), contents).unwrap();
+        let service = ResourcesService::new(
+            ResourcesCache::new(
+                HashMap::from([
+                    (ResourceType::Static, root.path().join("static")),
+                    (ResourceType::Shared, shared),
+                ]),
+                1024,
+            )
+            .unwrap(),
+        );
+
+        let buffered = service
+            .get_resource(ResourcesBasePath::MapArchives, "map.zip")
+            .unwrap()
+            .unwrap();
+        let mut stream = service
+            .stream_archive("map.zip")
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data_stream();
+        let mut offset = 0;
+        let mut chunks = 0;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.unwrap();
+            assert_eq!(&chunk[..], &buffered.data[offset..offset + chunk.len()]);
+            offset += chunk.len();
+            chunks += 1;
+        }
+        assert!(chunks > 1);
+        assert_eq!(offset, buffered.data.len());
+        assert!(
+            service
+                .stream_archive("missing.zip")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            service.stream_archive("../map.zip").await,
+            Err(ResourcesError::InvalidResourceName)
+        ));
+    }
 
     #[test]
     fn detects_common_mime_types() {
