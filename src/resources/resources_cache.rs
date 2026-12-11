@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use super::cache_policy::CachePolicy;
 use super::error::ResourcesError;
@@ -9,8 +10,11 @@ use super::lookup_order::LookupOrder;
 use super::resource_type::ResourceType;
 use super::resources_loader::ResourcesLoader;
 
-/// Default upper bound (100 MiB) for a resource to be eligible for caching.
+/// Default total budget (100 MiB) for retained resource bytes.
 pub const DEFAULT_MAX_CACHEABLE_SIZE: u64 = 100 * 1024 * 1024;
+const MAX_ENTRIES: usize = 1024;
+const HIT_TTL: Duration = Duration::from_secs(60);
+const MISS_TTL: Duration = Duration::from_secs(5);
 
 /// A loaded resource: its bytes and, for cacheable types, the ETag computed
 /// once at load time. The bytes are shared with every caller and must not be
@@ -28,6 +32,69 @@ pub struct Entry {
 struct Key {
     resource_type: ResourceType,
     path: String,
+}
+
+#[derive(Debug)]
+struct CachedEntry {
+    entry: Option<Entry>,
+    loaded_at: Instant,
+}
+
+impl CachedEntry {
+    fn size(&self) -> u64 {
+        self.entry
+            .as_ref()
+            .map_or(0, |entry| entry.data.capacity() as u64)
+    }
+
+    fn is_fresh(&self) -> bool {
+        self.loaded_at.elapsed()
+            < if self.entry.is_some() {
+                HIT_TTL
+            } else {
+                MISS_TTL
+            }
+    }
+}
+
+type InFlight = Arc<OnceLock<Option<Entry>>>;
+
+#[derive(Debug, Default)]
+struct CacheState {
+    entries: HashMap<Key, CachedEntry>,
+    loading: HashMap<Key, InFlight>,
+    retained_bytes: u64,
+}
+
+impl CacheState {
+    fn remove(&mut self, key: &Key) {
+        if let Some(entry) = self.entries.remove(key) {
+            self.retained_bytes -= entry.size();
+        }
+    }
+
+    fn insert(&mut self, key: Key, entry: Option<Entry>, budget: u64) {
+        let cached = CachedEntry {
+            entry,
+            loaded_at: Instant::now(),
+        };
+        let size = cached.size();
+        if size > budget {
+            return;
+        }
+
+        while self.entries.len() >= MAX_ENTRIES || size > budget - self.retained_bytes {
+            let oldest = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.loaded_at)
+                .map(|(key, _)| key.clone())
+                .expect("capacity exceeded with entries present");
+            self.remove(&oldest);
+        }
+        self.retained_bytes += size;
+        self.entries.insert(key, cached);
+    }
 }
 
 /// Thread-safe cache layer for resources, keyed by [`ResourceType`] and path.
@@ -49,13 +116,14 @@ struct Key {
 /// would both duplicate memory and re-encode on every response. Text is decoded
 /// on demand, always as UTF-8.
 ///
-/// Misses are cached too (for cacheable types): a bot scanning for files that
-/// do not exist must not reach disk and the embedded tree on every request.
+/// The byte budget and entry limit apply to retained entries. Hits expire after
+/// one minute and misses after five seconds. Concurrent cacheable reads of a
+/// missing key share a single load.
 #[derive(Debug)]
 pub struct ResourcesCache {
     loaders: HashMap<ResourceType, ResourcesLoader>,
     max_cacheable_size: u64,
-    cache: RwLock<HashMap<Key, Option<Entry>>>,
+    cache: Mutex<CacheState>,
 }
 
 impl ResourcesCache {
@@ -96,7 +164,7 @@ impl ResourcesCache {
         Ok(Self {
             loaders,
             max_cacheable_size,
-            cache: RwLock::new(HashMap::new()),
+            cache: Mutex::default(),
         })
     }
 
@@ -121,42 +189,50 @@ impl ResourcesCache {
             return Ok(None);
         }
 
-        let cacheable = resource_type != ResourceType::Shared && policy == CachePolicy::Cache;
+        let loader = self.loader(resource_type)?;
+        let load = || {
+            loader.load_binary(path).map(|data| Entry {
+                etag: (resource_type != ResourceType::Shared).then(|| etags::of(&data)),
+                data: Arc::new(data),
+            })
+        };
+
+        if resource_type == ResourceType::Shared || policy != CachePolicy::Cache {
+            return Ok(load());
+        }
+
         let key = Key {
             resource_type,
             path: path.to_owned(),
         };
+        Ok(self.get_or_load(key, load))
+    }
 
-        if cacheable && let Some(entry) = self.read_cache().get(&key) {
-            return Ok(entry.clone());
-        }
-
-        // Loading happens outside the write lock so blocking I/O never runs
-        // while the cache is locked.
-        let Some(data) = self.loader(resource_type)?.load_binary(path) else {
-            if cacheable {
-                self.write_cache().insert(key, None);
+    fn get_or_load(&self, key: Key, load: impl FnOnce() -> Option<Entry>) -> Option<Entry> {
+        let flight = {
+            let mut cache = self.lock_cache();
+            if let Some(cached) = cache.entries.get(&key) {
+                if cached.is_fresh() {
+                    return cached.entry.clone();
+                }
+                cache.remove(&key);
             }
-            return Ok(None);
+            Arc::clone(cache.loading.entry(key.clone()).or_default())
         };
 
-        let data_len = data.len() as u64;
-        let entry = Entry {
-            // Shared bytes are never retained and never hashed: hashing a large
-            // archive on every lookup would defeat the point of not caching it.
-            etag: if resource_type == ResourceType::Shared {
-                None
-            } else {
-                Some(etags::of(&data))
-            },
-            data: Arc::new(data),
-        };
-
-        if cacheable && data_len <= self.max_cacheable_size {
-            self.write_cache().insert(key, Some(entry.clone()));
+        // Only the readers for this key wait for disk I/O and hashing.
+        let entry = flight.get_or_init(load).clone();
+        let mut cache = self.lock_cache();
+        // A clear may have removed this flight and started a new generation.
+        if cache
+            .loading
+            .get(&key)
+            .is_some_and(|active| Arc::ptr_eq(active, &flight))
+        {
+            cache.loading.remove(&key);
+            cache.insert(key, entry.clone(), self.max_cacheable_size);
         }
-
-        Ok(Some(entry))
+        entry
     }
 
     /// Gets binary data, honouring the type's cache rules and the given policy.
@@ -225,10 +301,16 @@ impl ResourcesCache {
         {
             return false;
         }
-        self.read_cache().contains_key(&Key {
+        let key = Key {
             resource_type,
             path: path.to_owned(),
-        })
+        };
+        let mut cache = self.lock_cache();
+        if cache.entries.get(&key).is_some_and(CachedEntry::is_fresh) {
+            return true;
+        }
+        cache.remove(&key);
+        false
     }
 
     // region static shortcuts
@@ -274,14 +356,15 @@ impl ResourcesCache {
 
     // endregion
 
-    /// The maximum resource size in bytes that may be cached.
+    /// The total budget for retained resource bytes.
     pub fn max_cacheable_size(&self) -> u64 {
         self.max_cacheable_size
     }
 
     /// Clears all cached resources.
     pub fn clear(&self) {
-        self.write_cache().clear();
+        let previous = std::mem::take(&mut *self.lock_cache());
+        drop(previous);
     }
 
     fn loader(&self, resource_type: ResourceType) -> Result<&ResourcesLoader, ResourcesError> {
@@ -290,14 +373,8 @@ impl ResourcesCache {
             .ok_or(ResourcesError::NoRootForType(resource_type))
     }
 
-    fn read_cache(&self) -> RwLockReadGuard<'_, HashMap<Key, Option<Entry>>> {
-        self.cache.read().unwrap_or_else(|error| error.into_inner())
-    }
-
-    fn write_cache(&self) -> RwLockWriteGuard<'_, HashMap<Key, Option<Entry>>> {
-        self.cache
-            .write()
-            .unwrap_or_else(|error| error.into_inner())
+    fn lock_cache(&self) -> MutexGuard<'_, CacheState> {
+        self.cache.lock().unwrap_or_else(|error| error.into_inner())
     }
 }
 
@@ -354,5 +431,109 @@ mod tests {
         let cache = cache();
         assert!(cache.get_static("does/not/exist").unwrap().is_none());
         assert!(cache.is_static_cached("does/not/exist"));
+    }
+    #[test]
+    fn evicts_by_byte_budget_and_entry_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ResourcesCache::new(
+            HashMap::from([(ResourceType::Static, dir.path().to_owned())]),
+            6,
+        )
+        .unwrap();
+        for name in ["first", "second"] {
+            std::fs::write(dir.path().join(name), b"four").unwrap();
+            assert!(cache.get_static(name).unwrap().is_some());
+        }
+        assert!(!cache.is_static_cached("first"));
+        assert!(cache.is_static_cached("second"));
+
+        for i in 0..super::MAX_ENTRIES {
+            assert!(cache.get_static(&format!("missing-{i}")).unwrap().is_none());
+        }
+        assert!(!cache.is_static_cached("second"));
+        assert_eq!(cache.lock_cache().entries.len(), super::MAX_ENTRIES);
+        assert_eq!(cache.lock_cache().retained_bytes, 0);
+    }
+
+    #[test]
+    fn a_miss_expires_and_clear_invalidates_loaded_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ResourcesCache::new(
+            HashMap::from([(ResourceType::Static, dir.path().to_owned())]),
+            DEFAULT_MAX_CACHEABLE_SIZE,
+        )
+        .unwrap();
+        let path = dir.path().join("appears");
+        assert!(cache.get_static("appears").unwrap().is_none());
+        std::fs::write(&path, b"new").unwrap();
+        assert!(cache.get_static("appears").unwrap().is_none());
+        cache
+            .lock_cache()
+            .entries
+            .values_mut()
+            .next()
+            .unwrap()
+            .loaded_at -= super::MISS_TTL;
+        assert!(!cache.is_static_cached("appears"));
+        assert_eq!(&*cache.get_static("appears").unwrap().unwrap().data, b"new");
+
+        std::fs::write(path, b"updated").unwrap();
+        cache.clear();
+        assert_eq!(
+            &*cache.get_static("appears").unwrap().unwrap().data,
+            b"updated"
+        );
+    }
+
+    #[test]
+    fn concurrent_readers_share_a_load_even_when_the_result_exceeds_the_budget() {
+        use std::sync::{Arc, mpsc};
+        use std::time::{Duration, Instant};
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = ResourcesCache::new(
+            HashMap::from([(ResourceType::Static, dir.path().to_owned())]),
+            1,
+        )
+        .unwrap();
+        let key = super::Key {
+            resource_type: ResourceType::Static,
+            path: "large".into(),
+        };
+        let (started, loading) = mpsc::channel();
+        let (release, proceed) = mpsc::channel();
+
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                cache.get_or_load(key.clone(), move || {
+                    started.send(()).unwrap();
+                    proceed.recv_timeout(Duration::from_secs(5)).unwrap();
+                    Some(super::Entry {
+                        data: Arc::new(vec![1, 2]),
+                        etag: None,
+                    })
+                })
+            });
+            loading.recv_timeout(Duration::from_secs(5)).unwrap();
+            let second =
+                scope.spawn(|| cache.get_or_load(key.clone(), || panic!("unexpected second load")));
+
+            let start = Instant::now();
+            while cache
+                .lock_cache()
+                .loading
+                .get(&key)
+                .is_some_and(|flight| Arc::strong_count(flight) < 3)
+                && start.elapsed() < Duration::from_secs(2)
+            {
+                std::thread::yield_now();
+            }
+            release.send(()).unwrap();
+            assert!(Arc::ptr_eq(
+                &first.join().unwrap().unwrap().data,
+                &second.join().unwrap().unwrap().data
+            ));
+        });
+        assert!(!cache.is_static_cached("large"));
     }
 }
