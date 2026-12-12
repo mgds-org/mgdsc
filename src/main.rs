@@ -89,7 +89,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let roots = ResourceRoots::new(
-        &config.resources.static_base_path,
         &config.resources.content_base_path,
         &config.resources.shared_base_path,
         &config.resources.examples_base_path,
@@ -141,13 +140,13 @@ fn unpack_resources(roots: &ResourceRoots) -> Result<(), Box<dyn std::error::Err
     if unpacker.unpack(roots)? {
         info!(
             "Unpacked resources into {} (version {})",
-            roots.static_root.display(),
+            roots.examples_root.display(),
             build_info::version()
         );
     } else {
         info!(
             "Resources already unpacked at {} (version {})",
-            roots.static_root.display(),
+            roots.examples_root.display(),
             build_info::version()
         );
     }

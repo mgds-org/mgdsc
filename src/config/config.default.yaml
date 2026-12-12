@@ -1,8 +1,6 @@
 http:
   port: 8080
 resources:
-  # Change to /srv/mgdsc/data/static/ on prod.
-  staticBasePath: "data/static/"
   # Change to /srv/mgdsc/data/content/ on prod.
   contentBasePath: "data/content/"
   # Change to /srv/mgdsc/data/shared/ on prod.

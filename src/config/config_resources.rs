@@ -8,10 +8,6 @@ pub struct ConfigResources {
     #[serde(rename = "maxCacheableSize", default)]
     _legacy_max_cacheable_size: u64,
 
-    /// Templates and static assets served by nginx (HTML, CSS, JS, images,
-    /// partials).
-    pub static_base_path: String,
-
     /// Operator-managed metadata that can change without rebuilding the server
     /// (for example, map YAML).
     pub content_base_path: String,
