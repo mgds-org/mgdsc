@@ -6,16 +6,13 @@ use super::disk_path::{absolute_normalize, checked_child, physical_root};
 use super::error::ResourcesError;
 use super::resources_base_path::ResourcesBasePath;
 
-/// Marker file, relative to the static root, recording the unpacked version.
+/// Marker file, relative to the examples root, recording the unpacked version.
 pub const MARKER_FILE: &str = ".unpacked";
 
-/// The four independent roots resources are split into, one per
-/// [`ResourceType`].
+/// The three independent roots resources are split into, one per
+/// [`ResourcesBasePath`].
 #[derive(Clone, Debug)]
 pub struct ResourceRoots {
-    /// Templates and static assets served by nginx (HTML, CSS, JS, images,
-    /// partials).
-    pub static_root: PathBuf,
     /// Operator-managed metadata that can change without rebuilding the server
     /// (for example, map YAML).
     pub content_root: PathBuf,
@@ -28,13 +25,11 @@ pub struct ResourceRoots {
 impl ResourceRoots {
     /// Creates a set of roots, normalizing each one to an absolute path.
     pub fn new(
-        static_root: impl AsRef<Path>,
         content_root: impl AsRef<Path>,
         shared_root: impl AsRef<Path>,
         examples_root: impl AsRef<Path>,
     ) -> Self {
         Self {
-            static_root: absolute_normalize(static_root.as_ref()),
             content_root: absolute_normalize(content_root.as_ref()),
             shared_root: absolute_normalize(shared_root.as_ref()),
             examples_root: absolute_normalize(examples_root.as_ref()),
@@ -49,18 +44,15 @@ impl ResourceRoots {
         }
     }
 
-    /// Rejects equal or nested roots. The static root is served publicly, so
-    /// content, shared data and examples must never live inside it (or inside
-    /// each other).
+    /// Rejects equal or nested roots, so content, shared data and examples
+    /// never live inside each other.
     fn physical_roots(&self) -> Result<Self, ResourcesError> {
         let physical = Self {
-            static_root: physical_root(&self.static_root)?,
             content_root: physical_root(&self.content_root)?,
             shared_root: physical_root(&self.shared_root)?,
             examples_root: physical_root(&self.examples_root)?,
         };
         let roots = [
-            &physical.static_root,
             &physical.content_root,
             &physical.shared_root,
             &physical.examples_root,
@@ -94,7 +86,7 @@ impl ResourcesUnpacker {
     pub fn unpack(&self, roots: &ResourceRoots) -> Result<bool, ResourcesError> {
         let roots = roots.physical_roots()?;
 
-        let marker = checked_child(&roots.static_root, Path::new(MARKER_FILE))?;
+        let marker = checked_child(&roots.examples_root, Path::new(MARKER_FILE))?;
         let unpacked_version = if marker.is_file() {
             fs::read_to_string(&marker)
                 .map(|contents| contents.trim().to_owned())
@@ -105,7 +97,6 @@ impl ResourcesUnpacker {
         let current = !unpacked_version.is_empty() && self.version == unpacked_version;
 
         for root in [
-            &roots.static_root,
             &roots.content_root,
             &roots.shared_root,
             &roots.examples_root,
@@ -132,7 +123,7 @@ impl ResourcesUnpacker {
             })?
         };
         if !current {
-            let marker = checked_child(&roots.static_root, Path::new(MARKER_FILE))?;
+            let marker = checked_child(&roots.examples_root, Path::new(MARKER_FILE))?;
             fs::write(marker, format!("{}\n", self.version))?;
         }
 
@@ -177,7 +168,6 @@ mod tests {
 
     fn roots(base: PathBuf) -> ResourceRoots {
         ResourceRoots::new(
-            base.join("static"),
             base.join("content"),
             base.join("shared"),
             base.join("examples"),
@@ -188,9 +178,8 @@ mod tests {
     fn rejects_nested_roots() {
         let base = PathBuf::from("target/unpacker-test");
         let nested = ResourceRoots::new(
-            base.join("static"),
-            base.join("static/content"),
-            base.join("shared"),
+            base.join("content"),
+            base.join("content/shared"),
             base.join("examples"),
         );
         assert_eq!(
@@ -214,15 +203,15 @@ mod tests {
         let roots = roots(base.clone());
         let outside = base.join("outside");
         fs::create_dir_all(&outside).unwrap();
-        fs::create_dir_all(&roots.static_root).unwrap();
         fs::create_dir_all(&roots.content_root).unwrap();
+        fs::create_dir_all(&roots.examples_root).unwrap();
         let unpacker = ResourcesUnpacker::new("version");
 
-        symlink(&roots.static_root, &roots.shared_root).unwrap();
+        symlink(&roots.content_root, &roots.shared_root).unwrap();
         assert_eq!(unpacker.unpack(&roots), Err(ResourcesError::NestedRoots));
         fs::remove_file(&roots.shared_root).unwrap();
 
-        let marker = roots.static_root.join(MARKER_FILE);
+        let marker = roots.examples_root.join(MARKER_FILE);
         let external_marker = outside.join("marker");
         fs::write(&external_marker, "operator data").unwrap();
         symlink(&external_marker, &marker).unwrap();
@@ -233,7 +222,6 @@ mod tests {
         );
         fs::remove_file(&marker).unwrap();
 
-        fs::create_dir_all(&roots.examples_root).unwrap();
         symlink(&outside, roots.examples_root.join("minecraft_maps")).unwrap();
         assert!(unpacker.unpack(&roots).is_err());
         assert!(!outside.join("minecraft_map.example.yaml").exists());
@@ -316,7 +304,7 @@ mod tests {
         );
         assert!(roots.content_root.join("minecraft_maps").is_dir());
         assert_eq!(
-            std::fs::read_to_string(roots.static_root.join(MARKER_FILE))
+            std::fs::read_to_string(roots.examples_root.join(MARKER_FILE))
                 .unwrap()
                 .trim(),
             "test-version"

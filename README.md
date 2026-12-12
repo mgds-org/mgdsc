@@ -64,7 +64,7 @@ The binary is written to `target/release/mgdsc` (or `target/debug/mgdsc` for a d
 ./target/release/mgdsc
 ```
 
-On startup the server listens on `http://127.0.0.1:8080`, using the config embedded in the binary (`src/config/config.default.yaml`). To use another file, set `MGDSC_CONFIG` to its path; if the file does not exist, the embedded defaults are used again. The config sets the HTTP port and the static, content, shared and examples roots. The host is fixed to the loopback interface, so the server is meant to run behind a reverse proxy such as nginx.
+On startup the server listens on `http://127.0.0.1:8080`, using the config embedded in the binary (`src/config/config.default.yaml`). To use another file, set `MGDSC_CONFIG` to its path; if the file does not exist, the embedded defaults are used again. The config sets the HTTP port and the content, shared and examples roots. The host is fixed to the loopback interface, so the server is meant to run behind a reverse proxy such as nginx.
 
 The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: any static files supplied by the operator are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
 
@@ -135,14 +135,13 @@ All runtime files live in `data/`:
 
 | Directory | Purpose |
 | --- | --- |
-| `data/static/` | Resource unpacking version marker and any operator-supplied static files |
 | `data/content/` | Operator-owned content, including Minecraft map metadata |
 | `data/shared/` | Operator-owned downloadable archives (for example, map zips) |
-| `data/examples/` | Bundled Minecraft map metadata example |
+| `data/examples/` | Bundled Minecraft map metadata example and the resource unpacking version marker |
 
-At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/static/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied map metadata and archives.
+At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/examples/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied map metadata and archives.
 
-Configured resource roots may point to physical directories through symbolic links. The four physical roots must be distinct and must not contain one another. Resource paths below those roots must use ordinary directories and files. Keep root and directory paths stable while the server and reverse proxy are using them.
+Configured resource roots may point to physical directories through symbolic links. The three physical roots must be distinct and must not contain one another. Resource paths below those roots must use ordinary directories and files. Keep root and directory paths stable while the server and reverse proxy are using them.
 
 To remove the runtime directory:
 

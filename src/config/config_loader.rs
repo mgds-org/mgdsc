@@ -123,7 +123,6 @@ mod tests {
         let config = ConfigLoader::new().load_default().unwrap();
 
         assert_eq!(config.http.port, 8080);
-        assert_eq!(config.resources.static_base_path, "data/static/");
         assert_eq!(config.resources.content_base_path, "data/content/");
         assert_eq!(config.resources.shared_base_path, "data/shared/");
         assert_eq!(config.resources.examples_base_path, "data/examples/");
@@ -227,7 +226,6 @@ mod tests {
             r#"
 resources:
   maxCacheableSize: 1
-  staticBasePath: "s/"
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
@@ -260,7 +258,6 @@ http:
   port: 8080
 resources:
   maxCacheableSize: 1
-  staticBasePath: "s/"
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
@@ -285,7 +282,6 @@ http:
   host: "0.0.0.0"
 resources:
   maxCacheableSize: 1
-  staticBasePath: "s/"
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
@@ -308,7 +304,6 @@ http:
   port: 0
 resources:
   maxCacheableSize: 1
-  staticBasePath: "s/"
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
@@ -336,7 +331,6 @@ http:
   port: 70000
 resources:
   maxCacheableSize: 1
-  staticBasePath: "s/"
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
@@ -358,7 +352,6 @@ http:
   port: 8080
 resources:
   maxCacheableSize: -1
-  staticBasePath: "s/"
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
@@ -440,7 +433,6 @@ http:
   port: 9090
 resources:
   maxCacheableSize: 42
-  staticBasePath: "/srv/static/"
   contentBasePath: "/srv/content/"
   sharedBasePath: "/srv/shared/"
   examplesBasePath: "/srv/examples/"
@@ -459,7 +451,6 @@ minecraft_servers_status_checker:
         let _ = std::fs::remove_file(&path);
 
         assert_eq!(config.http.port, 9090);
-        assert_eq!(config.resources.static_base_path, "/srv/static/");
         assert!(config.discord_roles.guilds.is_empty());
         assert_eq!(
             config
