@@ -11,16 +11,23 @@ pub enum ResourcesBasePath {
     /// Minecraft map YAML holding map metadata.
     MapMetadata,
 
+    /// Minecraft world YAML metadata.
+    WorldMetadata,
+    /// Example Minecraft world YAML.
+    ExampleWorldMetadata,
+
     /// Example Minecraft map YAML, unpacked into the examples root.
     ExampleMapMetadata,
 }
 
 impl ResourcesBasePath {
     /// Every directory that must exist on disk (for empty forks).
-    pub const ALL: [ResourcesBasePath; 4] = [
+    pub const ALL: [ResourcesBasePath; 6] = [
         ResourcesBasePath::MapArchives,
         ResourcesBasePath::WorldArchives,
         ResourcesBasePath::MapMetadata,
+        ResourcesBasePath::WorldMetadata,
+        ResourcesBasePath::ExampleWorldMetadata,
         ResourcesBasePath::ExampleMapMetadata,
     ];
 
@@ -30,6 +37,7 @@ impl ResourcesBasePath {
             Self::MapArchives => "minecraft_maps_zips/",
             Self::WorldArchives => "minecraft_worlds_zips/",
             Self::MapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
+            Self::WorldMetadata | Self::ExampleWorldMetadata => "minecraft_worlds/",
         }
     }
 

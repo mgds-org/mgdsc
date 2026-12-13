@@ -23,6 +23,9 @@ pub struct MinecraftWorld {
     /// Date when the world was released.
     release_date: NaiveDate,
 
+    /// Whether the world is published.
+    published: bool,
+
     /// SHA-256 checksum of the world zip (64 hex characters).
     zip_sha256: String,
 }
@@ -36,6 +39,7 @@ impl MinecraftWorld {
         description: String,
         minecraft_version: String,
         release_date: NaiveDate,
+        published: bool,
         zip_sha256: String,
     ) -> Self {
         Self {
@@ -44,6 +48,7 @@ impl MinecraftWorld {
             description,
             minecraft_version,
             release_date,
+            published,
             zip_sha256,
         }
     }
@@ -66,6 +71,10 @@ impl MinecraftWorld {
 
     pub fn release_date(&self) -> NaiveDate {
         self.release_date
+    }
+
+    pub fn published(&self) -> bool {
+        self.published
     }
 
     pub fn zip_sha256(&self) -> &str {

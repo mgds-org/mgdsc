@@ -38,9 +38,11 @@ impl ResourceRoots {
 
     fn root_for(&self, directory: ResourcesBasePath) -> &Path {
         match directory {
-            ResourcesBasePath::MapMetadata => &self.content_root,
+            ResourcesBasePath::MapMetadata | ResourcesBasePath::WorldMetadata => &self.content_root,
             ResourcesBasePath::MapArchives | ResourcesBasePath::WorldArchives => &self.shared_root,
-            ResourcesBasePath::ExampleMapMetadata => &self.examples_root,
+            ResourcesBasePath::ExampleMapMetadata | ResourcesBasePath::ExampleWorldMetadata => {
+                &self.examples_root
+            }
         }
     }
 
@@ -122,12 +124,28 @@ impl ResourcesUnpacker {
                 ))
             })?
         };
+        let relative =
+            ResourcesBasePath::ExampleWorldMetadata.resolve("minecraft_world.example.yaml")?;
+        let target = checked_child(&roots.examples_root, Path::new(&relative))?;
+        let world_installed = if target.is_file() {
+            false
+        } else {
+            install_file(
+                target.parent().expect("example has a parent directory"),
+                &target,
+                |file| {
+                    file.write_all(include_bytes!(
+                        "../resources_data/examples/minecraft_worlds/minecraft_world.example.yaml"
+                    ))
+                },
+            )?
+        };
         if !current {
             let marker = checked_child(&roots.examples_root, Path::new(MARKER_FILE))?;
             fs::write(marker, format!("{}\n", self.version))?;
         }
 
-        Ok(installed || !current)
+        Ok(installed || world_installed || !current)
     }
 }
 
