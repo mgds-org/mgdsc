@@ -1,0 +1,10 @@
+# Copy to data/content/minecraft_worlds/<slug>.yaml.
+slug: "example-world"
+name: "Example World"
+description: "A completed MGDS server world."
+minecraftVersion: "1.21.4"
+# Date the world was released for download.
+releaseDate: 2026-01-01
+published: false
+# SHA-256 of the ZIP archive.
+zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"

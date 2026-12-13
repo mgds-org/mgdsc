@@ -38,9 +38,11 @@ impl ResourceRoots {
 
     fn root_for(&self, directory: ResourcesBasePath) -> &Path {
         match directory {
-            ResourcesBasePath::MapMetadata => &self.content_root,
-            ResourcesBasePath::MapArchives => &self.shared_root,
-            ResourcesBasePath::ExampleMapMetadata => &self.examples_root,
+            ResourcesBasePath::MapMetadata | ResourcesBasePath::WorldMetadata => &self.content_root,
+            ResourcesBasePath::MapArchives | ResourcesBasePath::WorldArchives => &self.shared_root,
+            ResourcesBasePath::ExampleMapMetadata | ResourcesBasePath::ExampleWorldMetadata => {
+                &self.examples_root
+            }
         }
     }
 
@@ -122,12 +124,28 @@ impl ResourcesUnpacker {
                 ))
             })?
         };
+        let relative =
+            ResourcesBasePath::ExampleWorldMetadata.resolve("minecraft_world.example.yaml")?;
+        let target = checked_child(&roots.examples_root, Path::new(&relative))?;
+        let world_installed = if target.is_file() {
+            false
+        } else {
+            install_file(
+                target.parent().expect("example has a parent directory"),
+                &target,
+                |file| {
+                    file.write_all(include_bytes!(
+                        "../resources_data/examples/minecraft_worlds/minecraft_world.example.yaml"
+                    ))
+                },
+            )?
+        };
         if !current {
             let marker = checked_child(&roots.examples_root, Path::new(MARKER_FILE))?;
             fs::write(marker, format!("{}\n", self.version))?;
         }
 
-        Ok(installed || !current)
+        Ok(installed || world_installed || !current)
     }
 }
 
@@ -195,7 +213,8 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         use crate::domain::shared_content::{
-            minecraft_maps::MinecraftMaps, minecraft_maps_zips::MinecraftMapsZips,
+            minecraft_maps::MinecraftMaps,
+            minecraft_maps_zips::{MinecraftArchiveKind, MinecraftZipArchives},
         };
 
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/unpacker-test-links");
@@ -238,7 +257,7 @@ mod tests {
         fs::create_dir_all(&archives).unwrap();
         fs::write(outside.join("linked.zip"), b"external archive").unwrap();
         symlink(outside.join("linked.zip"), archives.join("linked.zip")).unwrap();
-        let zips = MinecraftMapsZips::new(&roots.shared_root);
+        let zips = MinecraftZipArchives::new(&roots.shared_root, MinecraftArchiveKind::Map);
         assert!(zips.get_by_slug("linked").is_none());
 
         fs::remove_dir_all(base).unwrap();

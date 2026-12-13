@@ -28,6 +28,12 @@ use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZ
 pub fn init_http(
     minecraft_maps_service: Arc<MinecraftMapsService>,
     minecraft_maps_zips_service: Arc<MinecraftMapsZipsService>,
+    minecraft_worlds_service: Arc<
+        crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService,
+    >,
+    minecraft_worlds_zips: Arc<
+        crate::domain::shared_content::minecraft_maps_zips::MinecraftZipArchives,
+    >,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
     discord_roles_service: Option<Arc<DiscordRolesService>>,
 ) -> Router {
@@ -57,6 +63,13 @@ pub fn init_http(
             minecraft_zips: minecraft_maps_zips_service,
         });
 
+    let worlds_router = Router::new()
+        .route("/api/v0/shared/minecraft/worlds/list", get(crate::http::handles::api_v0_shared_minecraft_worlds_list::api_v0_shared_minecraft_worlds_list))
+        .route("/api/v0/shared/minecraft/worlds/{slug}/yaml", get(crate::http::handles::api_v0_shared_minecraft_worlds_yaml::api_v0_shared_minecraft_worlds_yaml))
+        .with_state(minecraft_worlds_service.clone())
+        .merge(Router::new().route("/api/v0/shared/minecraft/worlds/{slug}/zip", get(crate::http::handles::api_v0_shared_minecraft_worlds_zip::api_v0_shared_minecraft_worlds_zips))
+            .with_state(crate::http::handles::api_v0_shared_minecraft_worlds_zip::ApiV0SharedMinecraftWorldsZipHandlerState { minecraft_worlds: minecraft_worlds_service, minecraft_zips: minecraft_worlds_zips }));
+
     let minecraft_status_router = Router::new()
         .route(
             "/api/v0/status/minecraft/servers",
@@ -75,6 +88,7 @@ pub fn init_http(
     let mut router = utils_router
         .merge(maps_router)
         .merge(zip_router)
+        .merge(worlds_router)
         .merge(minecraft_status_router);
 
     if let Some(service) = discord_roles_service {
@@ -159,7 +173,8 @@ mod tests {
     use crate::{
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
         domain::shared_content::{
-            minecraft_maps::MinecraftMaps, minecraft_maps_zips::MinecraftMapsZips,
+            minecraft_maps::MinecraftMaps,
+            minecraft_maps_zips::{MinecraftArchiveKind, MinecraftZipArchives},
         },
         services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
     };
@@ -200,8 +215,10 @@ mod tests {
         init_http(
             catalog,
             Arc::new(MinecraftMapsZipsService::new(Arc::new(
-                MinecraftMapsZips::new(shared),
+                MinecraftZipArchives::new(shared, MinecraftArchiveKind::Map),
             ))),
+            Arc::new(crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService::new(Arc::new(crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(shared)))),
+            Arc::new(MinecraftZipArchives::new(shared, MinecraftArchiveKind::World)),
             checker,
             discord_roles,
         )
@@ -230,6 +247,78 @@ mod tests {
             .await
             .unwrap();
         (status, content_type, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn world_routes_expose_only_published_worlds_and_redirect_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("minecraft_worlds")).unwrap();
+        fs::create_dir_all(root.join("minecraft_worlds_zips")).unwrap();
+        let example = include_str!(
+            "../resources_data/examples/minecraft_worlds/minecraft_world.example.yaml"
+        );
+        fs::write(
+            root.join("minecraft_worlds/example-world.yaml"),
+            example.replace("published: false", "published: true"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("minecraft_worlds/hidden.yaml"),
+            example.replace("example-world", "hidden"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("minecraft_worlds_zips/example-world.zip"),
+            b"archive",
+        )
+        .unwrap();
+        fs::write(root.join("minecraft_worlds_zips/hidden.zip"), b"archive").unwrap();
+        let app = router_with_maps(None, root, root);
+        let (_, _, list) =
+            request(app.clone(), "/api/v0/shared/minecraft/worlds/list", "GET").await;
+        assert_eq!(list, serde_json::json!(["example-world"]));
+        let (status, _, metadata) = request(
+            app.clone(),
+            "/api/v0/shared/minecraft/worlds/example-world/yaml",
+            "GET",
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(metadata["name"], "Example World");
+        assert!(metadata.get("published").is_none());
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v0/shared/minecraft/worlds/example-world/zip")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["x-accel-redirect"],
+            "/_internal/minecraft-world-archives/example-world.zip"
+        );
+        for path in [
+            "/api/v0/shared/minecraft/worlds/hidden/zip",
+            "/api/v0/shared/minecraft/worlds/missing/yaml",
+        ] {
+            assert_eq!(request(app.clone(), path, "GET").await.0, 404);
+        }
+        fs::remove_file(root.join("minecraft_worlds_zips/example-world.zip")).unwrap();
+        assert_eq!(
+            request(
+                app,
+                "/api/v0/shared/minecraft/worlds/example-world/zip",
+                "GET"
+            )
+            .await
+            .0,
+            404
+        );
     }
 
     #[tokio::test]

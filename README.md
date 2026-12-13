@@ -75,6 +75,13 @@ location /api/v0/ {
     proxy_pass http://127.0.0.1:8080;
 }
 
+location ^~ /_internal/minecraft-world-archives/ {
+    internal;
+    alias /srv/mgdsc/data/shared/minecraft_worlds_zips/;
+    disable_symlinks on from=$document_root;
+    default_type application/zip;
+}
+
 location ^~ /_internal/minecraft-map-archives/ {
     internal;
     alias /srv/mgdsc/data/shared/minecraft_maps_zips/;
@@ -111,6 +118,9 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | `GET /api/v0/shared/minecraft/maps/list` | Slugs of all published Minecraft maps |
 | `GET /api/v0/shared/minecraft/maps/{slug}/yaml` | Public metadata of a published map |
 | `GET /api/v0/shared/minecraft/maps/{slug}/zip` | `X-Accel-Redirect` response for a published map archive |
+| `GET /api/v0/shared/minecraft/worlds/list` | Slugs of published Minecraft worlds |
+| `GET /api/v0/shared/minecraft/worlds/{slug}/yaml` | Public metadata of a published world |
+| `GET /api/v0/shared/minecraft/worlds/{slug}/zip` | Download a published world archive via nginx |
 | `GET /api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
 | `GET /api/v0/status/minecraft/servers/list` | Object containing slugs of all configured Minecraft servers |
 | `GET /api/v0/status/minecraft/servers/{slug}` | Status object for one configured server; an unknown slug returns a JSON `404` |
