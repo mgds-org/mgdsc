@@ -1,8 +1,7 @@
 use std::env;
 
-
 pub enum Envs {
-    MgdscConfig
+    MgdscConfig,
 }
 
 impl Envs {
