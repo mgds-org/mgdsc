@@ -1,13 +1,10 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tracing::info;
 
 use super::config_context::ConfigContext;
 use super::error::ConfigError;
-
-/// Environment variable holding the optional path to a config file on disk.
-pub const CONFIG_ENV: &str = "MGDSC_CONFIG";
 
 /// Source label used for the config embedded at build time.
 pub const DEFAULT_CONFIG_SOURCE: &str = "embedded:config/config.default.yaml";
@@ -44,30 +41,13 @@ impl ConfigLoader {
         Self
     }
 
-    /// Loads the config from the path in [`CONFIG_ENV`], falling back to the
-    /// embedded default when the variable is unset or empty.
-    pub fn load_from_env(&self) -> Result<ConfigContext, ConfigError> {
-        match std::env::var(CONFIG_ENV)
-            .ok()
-            .filter(|value| !value.is_empty())
-        {
-            Some(path) => {
-                info!("Loading config from {CONFIG_ENV}={path}");
-                self.load(Some(Path::new(&path)))
-            }
-            None => {
-                info!("{CONFIG_ENV} is not set, using the embedded default config");
-                self.load_default()
-            }
-        }
-    }
-
     /// Loads the config from `path`, falling back to the embedded default when
     /// no path is given or the file does not exist.
     ///
     /// A path that exists but cannot be read or parsed is an error.
-    pub fn load(&self, path: Option<&Path>) -> Result<ConfigContext, ConfigError> {
+    pub fn load(&self, path: Option<&PathBuf>) -> Result<ConfigContext, ConfigError> {
         let Some(path) = path else {
+            info!("No config file specified, using the embedded default config");
             return self.load_default();
         };
 

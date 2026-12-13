@@ -1,4 +1,6 @@
 mod build_info;
+mod envs;
+
 mod config;
 mod domain;
 mod http;
@@ -7,6 +9,7 @@ mod scheduler;
 #[allow(dead_code)]
 mod services;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -60,8 +63,11 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     info!("mgdsc: {}", build_info::version());
 
+    let config_path = envs::Envs::MgdscConfig.get_env_val();
+    let config_path: Option<PathBuf> = config_path.map(PathBuf::from);
+
     // init config
-    let config = ConfigLoader::new().load_from_env()?;
+    let config = ConfigLoader::new().load(config_path.as_ref())?;
 
     // init services
     let minecraft_servers_status_checker =

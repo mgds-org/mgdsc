@@ -25,7 +25,7 @@ pub mod error;
 pub use config_context::ConfigContext;
 pub use config_discord_roles::ConfigDiscordRoles;
 pub use config_http_init::ConfigHttpInit;
-pub use config_loader::{CONFIG_ENV, ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SOURCE};
+pub use config_loader::{ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SOURCE};
 pub use config_minecraft_servers_status_checker::{
     ConfigMinecraftServersStatusChecker, MinecraftServerToCheck,
 };
