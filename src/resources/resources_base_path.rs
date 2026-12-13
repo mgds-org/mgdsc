@@ -5,6 +5,8 @@ use super::error::ResourcesError;
 pub enum ResourcesBasePath {
     /// Minecraft map ZIP archives shared from the Discord server.
     MapArchives,
+    /// Minecraft server world ZIP archives.
+    WorldArchives,
 
     /// Minecraft map YAML holding map metadata.
     MapMetadata,
@@ -15,8 +17,9 @@ pub enum ResourcesBasePath {
 
 impl ResourcesBasePath {
     /// Every directory that must exist on disk (for empty forks).
-    pub const ALL: [ResourcesBasePath; 3] = [
+    pub const ALL: [ResourcesBasePath; 4] = [
         ResourcesBasePath::MapArchives,
+        ResourcesBasePath::WorldArchives,
         ResourcesBasePath::MapMetadata,
         ResourcesBasePath::ExampleMapMetadata,
     ];
@@ -25,6 +28,7 @@ impl ResourcesBasePath {
     pub fn base_path(self) -> &'static str {
         match self {
             Self::MapArchives => "minecraft_maps_zips/",
+            Self::WorldArchives => "minecraft_worlds_zips/",
             Self::MapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
         }
     }

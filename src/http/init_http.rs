@@ -159,7 +159,8 @@ mod tests {
     use crate::{
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
         domain::shared_content::{
-            minecraft_maps::MinecraftMaps, minecraft_maps_zips::MinecraftMapsZips,
+            minecraft_maps::MinecraftMaps,
+            minecraft_maps_zips::{MinecraftArchiveKind, MinecraftZipArchives},
         },
         services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
     };
@@ -200,7 +201,7 @@ mod tests {
         init_http(
             catalog,
             Arc::new(MinecraftMapsZipsService::new(Arc::new(
-                MinecraftMapsZips::new(shared),
+                MinecraftZipArchives::new(shared, MinecraftArchiveKind::Map),
             ))),
             checker,
             discord_roles,

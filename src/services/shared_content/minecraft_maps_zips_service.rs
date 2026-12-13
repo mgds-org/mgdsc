@@ -1,17 +1,17 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::domain::shared_content::minecraft_maps_zips::MinecraftMapsZips;
+use crate::domain::shared_content::minecraft_maps_zips::MinecraftZipArchives;
 
 /// Business logic for downloadable Minecraft map archives.
 ///
 /// Filesystem access is delegated to [`MinecraftMapsZips`].
 pub struct MinecraftMapsZipsService {
-    minecraft_maps_zips: Arc<MinecraftMapsZips>,
+    minecraft_maps_zips: Arc<MinecraftZipArchives>,
 }
 
 impl MinecraftMapsZipsService {
-    pub fn new(minecraft_maps_zips: Arc<MinecraftMapsZips>) -> Self {
+    pub fn new(minecraft_maps_zips: Arc<MinecraftZipArchives>) -> Self {
         Self {
             minecraft_maps_zips,
         }
@@ -30,7 +30,9 @@ mod tests {
     use std::sync::Arc;
 
     use super::MinecraftMapsZipsService;
-    use crate::domain::shared_content::minecraft_maps_zips::MinecraftMapsZips;
+    use crate::domain::shared_content::minecraft_maps_zips::{
+        MinecraftArchiveKind, MinecraftZipArchives,
+    };
 
     struct TempDir(PathBuf);
 
@@ -60,7 +62,10 @@ mod tests {
     }
 
     fn service(shared_root: &Path) -> MinecraftMapsZipsService {
-        MinecraftMapsZipsService::new(Arc::new(MinecraftMapsZips::new(shared_root)))
+        MinecraftMapsZipsService::new(Arc::new(MinecraftZipArchives::new(
+            shared_root,
+            MinecraftArchiveKind::Map,
+        )))
     }
 
     #[test]

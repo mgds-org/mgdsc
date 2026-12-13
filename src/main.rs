@@ -16,7 +16,9 @@ use resources::{ResourceRoots, ResourcesUnpacker};
 
 use crate::config::ConfigLoader;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
-use crate::domain::shared_content::minecraft_maps_zips::MinecraftMapsZips;
+use crate::domain::shared_content::minecraft_maps_zips::{
+    MinecraftArchiveKind, MinecraftZipArchives,
+};
 use crate::http::init_http::init_http;
 use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
     IndexRebuildable, RebuildIndexScheduler,
@@ -99,7 +101,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // init services that need fs.
     let minecraft_maps = Arc::new(MinecraftMaps::new(&roots.content_root));
     let minecraft_maps_service = Arc::new(MinecraftMapsService::new(minecraft_maps));
-    let minecraft_maps_zips = Arc::new(MinecraftMapsZips::new(&roots.shared_root));
+    let minecraft_maps_zips = Arc::new(MinecraftZipArchives::new(
+        &roots.shared_root,
+        MinecraftArchiveKind::Map,
+    ));
     let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
     // init rebuild_index service.
