@@ -107,6 +107,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
+    let minecraft_worlds = Arc::new(
+        crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(&roots.content_root),
+    );
+    let minecraft_worlds_service = Arc::new(
+        crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService::new(
+            minecraft_worlds,
+        ),
+    );
+
     // init rebuild_index service.
     let mut services_to_rebuild: Vec<(&str, Arc<dyn IndexRebuildable>)> = vec![
         (
@@ -114,6 +123,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             minecraft_servers_status_checker.clone(),
         ),
         ("minecraft_maps", minecraft_maps_service.clone()),
+        ("minecraft_worlds", minecraft_worlds_service.clone()),
     ];
     if let Some(service) = &discord_roles_service {
         services_to_rebuild.push(("discord_roles", service.clone()));
@@ -123,6 +133,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let svr = init_http(
         minecraft_maps_service,
         minecraft_maps_zips_service,
+        minecraft_worlds_service,
+        Arc::new(MinecraftZipArchives::new(
+            &roots.shared_root,
+            MinecraftArchiveKind::World,
+        )),
         minecraft_servers_status_checker,
         discord_roles_service,
     );
