@@ -7,10 +7,41 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
+use crate::domain::shared_content::minecraft_maps_zips::MinecraftZipArchives;
+use crate::http::error::ApiError;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
-use crate::{
-    domain::shared_content::minecraft_maps_zips::MinecraftZipArchives, http::error::ApiError,
-};
+
+/// `GET /api/v0/shared/minecraft/maps/list`
+///
+/// Returns a JSON array with the slugs of all **published** Minecraft maps.
+/// The list is the cached snapshot built by [`MinecraftMapsService`], so
+/// unpublished maps are never exposed to outside callers.
+pub async fn api_v0_shared_minecraft_maps_list(
+    State(service): State<Arc<MinecraftMapsService>>,
+) -> Result<Json<Arc<Vec<String>>>, ApiError> {
+    service
+        .get_minecraft_maps_public_list()
+        .map(Json)
+        .map_err(|_| ApiError::Internal)
+}
+
+/// `GET /api/v0/shared/minecraft/maps/{slug}/yaml`
+///
+/// Returns the public metadata of a published map, or `404 Not Found` when the
+/// map does not exist or is not published.
+pub async fn api_v0_shared_minecraft_maps_yaml(
+    State(service): State<Arc<MinecraftMapsService>>,
+    Path(slug): Path<String>,
+) -> Result<
+    Json<Arc<crate::domain::http::api_v0_shared_minecraft_maps_yaml_res::ApiV0SharedMinecraftMapsYamlRes>>,
+    ApiError,
+>{
+    service
+        .get_minecraft_map_public(&slug)
+        .map_err(|_| ApiError::Internal)?
+        .map(Json)
+        .ok_or_else(|| ApiError::NotFound(format!("map '{slug}' not found")))
+}
 
 #[derive(Clone)]
 pub struct ApiV0SharedMinecraftMapsZipHandlerState {

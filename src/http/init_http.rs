@@ -10,10 +10,8 @@ use axum::{
 use tower_http::catch_panic::CatchPanicLayer;
 
 use crate::http::handles::{
-    api_v0_discord_roles_guild_categories, api_v0_discord_roles_guild_category_roles,
-    api_v0_discord_roles_guilds, api_v0_health, api_v0_shared_minecraft_maps_list,
-    api_v0_shared_minecraft_maps_yaml, api_v0_shared_minecraft_maps_zip,
-    api_v0_status_minecraft_servers, api_v0_version,
+    api_v0_discord_roles, api_v0_health, api_v0_shared_minecraft_maps,
+    api_v0_shared_minecraft_worlds, api_v0_status_minecraft_servers, api_v0_version,
 };
 use crate::http::{error::ApiError, handles::api_v0_status};
 use crate::services::discord_roles::discord_roles_service::{
@@ -23,7 +21,7 @@ use crate::services::minecraft_servers_status_checker::minecraft_servers_status_
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::{
     domain::shared_content::minecraft_maps_zips::MinecraftZipArchives,
-    http::handles::api_v0_shared_minecraft_maps_zip::ApiV0SharedMinecraftMapsZipHandlerState,
+    http::handles::api_v0_shared_minecraft_maps::ApiV0SharedMinecraftMapsZipHandlerState,
 };
 
 /// Builds the HTTP router with the shared application state.
@@ -45,16 +43,16 @@ pub fn init_http(
     let maps_router = Router::new()
         .route(
             "/api/v0/shared/minecraft/maps/list",
-            get(api_v0_shared_minecraft_maps_list::api_v0_shared_minecraft_maps_list),
+            get(api_v0_shared_minecraft_maps::api_v0_shared_minecraft_maps_list),
         )
         .route(
             "/api/v0/shared/minecraft/maps/{slug}/yaml",
-            get(api_v0_shared_minecraft_maps_yaml::api_v0_shared_minecraft_maps_yaml),
+            get(api_v0_shared_minecraft_maps::api_v0_shared_minecraft_maps_yaml),
         )
         .with_state(Arc::clone(&minecraft_maps_service))
         .route(
             "/api/v0/shared/minecraft/maps/{slug}/zip",
-            get(api_v0_shared_minecraft_maps_zip::api_v0_shared_minecraft_maps_zips),
+            get(api_v0_shared_minecraft_maps::api_v0_shared_minecraft_maps_zips),
         )
         .with_state(ApiV0SharedMinecraftMapsZipHandlerState {
             minecraft_maps: minecraft_maps_service,
@@ -62,11 +60,28 @@ pub fn init_http(
         });
 
     let worlds_router = Router::new()
-        .route("/api/v0/shared/minecraft/worlds/list", get(crate::http::handles::api_v0_shared_minecraft_worlds_list::api_v0_shared_minecraft_worlds_list))
-        .route("/api/v0/shared/minecraft/worlds/{slug}/yaml", get(crate::http::handles::api_v0_shared_minecraft_worlds_yaml::api_v0_shared_minecraft_worlds_yaml))
+        .route(
+            "/api/v0/shared/minecraft/worlds/list",
+            get(api_v0_shared_minecraft_worlds::api_v0_shared_minecraft_worlds_list),
+        )
+        .route(
+            "/api/v0/shared/minecraft/worlds/{slug}/yaml",
+            get(api_v0_shared_minecraft_worlds::api_v0_shared_minecraft_worlds_yaml),
+        )
         .with_state(minecraft_worlds_service.clone())
-        .merge(Router::new().route("/api/v0/shared/minecraft/worlds/{slug}/zip", get(crate::http::handles::api_v0_shared_minecraft_worlds_zip::api_v0_shared_minecraft_worlds_zips))
-            .with_state(crate::http::handles::api_v0_shared_minecraft_worlds_zip::ApiV0SharedMinecraftWorldsZipHandlerState { minecraft_worlds: minecraft_worlds_service, minecraft_zips: minecraft_world_archives }));
+        .merge(
+            Router::new()
+                .route(
+                    "/api/v0/shared/minecraft/worlds/{slug}/zip",
+                    get(api_v0_shared_minecraft_worlds::api_v0_shared_minecraft_worlds_zips),
+                )
+                .with_state(
+                    api_v0_shared_minecraft_worlds::ApiV0SharedMinecraftWorldsZipHandlerState {
+                        minecraft_worlds: minecraft_worlds_service,
+                        minecraft_zips: minecraft_world_archives,
+                    },
+                ),
+        );
 
     let minecraft_status_router = Router::new()
         .route(
@@ -93,15 +108,15 @@ pub fn init_http(
         let discord_roles_router = Router::new()
             .route(
                 "/api/v0/discord/roles/guilds",
-                get(api_v0_discord_roles_guilds::api_v0_discord_roles_guilds),
+                get(api_v0_discord_roles::api_v0_discord_roles_guilds),
             )
             .route(
                 "/api/v0/discord/roles/guilds/{guild_name}/categories",
-                get(api_v0_discord_roles_guild_categories::api_v0_discord_roles_guild_categories),
+                get(api_v0_discord_roles::api_v0_discord_roles_guild_categories),
             )
             .route(
                 "/api/v0/discord/roles/guilds/{guild_name}/categories/{category_name}/roles",
-                get(api_v0_discord_roles_guild_category_roles::api_v0_discord_roles_guild_category_roles),
+                get(api_v0_discord_roles::api_v0_discord_roles_guild_category_roles),
             )
             .with_state(state);
         router = router.merge(discord_roles_router);

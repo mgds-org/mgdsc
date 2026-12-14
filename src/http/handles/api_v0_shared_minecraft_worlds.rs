@@ -11,6 +11,38 @@ use crate::domain::shared_content::minecraft_maps_zips::MinecraftZipArchives;
 use crate::http::error::ApiError;
 use crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService;
 
+/// `GET /api/v0/shared/minecraft/worlds/list`
+///
+/// Returns a JSON array with the slugs of all **published** Minecraft worlds.
+/// The list is the cached snapshot built by [`MinecraftWorldsService`], so
+/// unpublished worlds are never exposed to outside callers.
+pub async fn api_v0_shared_minecraft_worlds_list(
+    State(service): State<Arc<MinecraftWorldsService>>,
+) -> Result<Json<Arc<Vec<String>>>, ApiError> {
+    service
+        .get_minecraft_worlds_public_list()
+        .map(Json)
+        .map_err(|_| ApiError::Internal)
+}
+
+/// `GET /api/v0/shared/minecraft/worlds/{slug}/yaml`
+///
+/// Returns the public metadata of a published map, or `404 Not Found` when the
+/// world does not exist or is not published.
+pub async fn api_v0_shared_minecraft_worlds_yaml(
+    State(service): State<Arc<MinecraftWorldsService>>,
+    Path(slug): Path<String>,
+) -> Result<
+    Json<Arc<crate::domain::http::api_v0_shared_minecraft_worlds_yaml_res::ApiV0SharedMinecraftWorldsYamlRes>>,
+    ApiError,
+>{
+    service
+        .get_minecraft_world_public(&slug)
+        .map_err(|_| ApiError::Internal)?
+        .map(Json)
+        .ok_or_else(|| ApiError::NotFound(format!("world '{slug}' not found")))
+}
+
 #[derive(Clone)]
 pub struct ApiV0SharedMinecraftWorldsZipHandlerState {
     pub minecraft_worlds: Arc<MinecraftWorldsService>,
