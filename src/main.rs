@@ -29,7 +29,6 @@ use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
 use crate::services::discord_roles::discord_roles_service::DiscordRolesService;
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
-use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -107,11 +106,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // init services that need fs.
     let minecraft_maps = Arc::new(MinecraftMaps::new(&roots.content_root));
     let minecraft_maps_service = Arc::new(MinecraftMapsService::new(minecraft_maps));
-    let minecraft_maps_zips = Arc::new(MinecraftZipArchives::new(
+    let minecraft_zip_archives = Arc::new(MinecraftZipArchives::new(
         &roots.shared_root,
         MinecraftArchiveKind::Map,
     ));
-    let minecraft_maps_zips_service = Arc::new(MinecraftMapsZipsService::new(minecraft_maps_zips));
 
     let minecraft_worlds = Arc::new(
         crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(&roots.content_root),
@@ -138,8 +136,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // init http layer.
     let svr = init_http(
         minecraft_maps_service,
-        minecraft_maps_zips_service,
         minecraft_worlds_service,
+        minecraft_zip_archives,
         Arc::new(MinecraftZipArchives::new(
             &roots.shared_root,
             MinecraftArchiveKind::World,
@@ -147,6 +145,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         minecraft_servers_status_checker,
         discord_roles_service,
     );
+
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", config.http.port)).await?;
     info!("Listening on http://{}", listener.local_addr()?);
     let mut rebuild_tasks = RebuildIndexScheduler::new(services_to_rebuild).start()?;

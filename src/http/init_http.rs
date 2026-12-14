@@ -9,7 +9,6 @@ use axum::{
 };
 use tower_http::catch_panic::CatchPanicLayer;
 
-use crate::http::handles::api_v0_shared_minecraft_maps_zip::ApiV0SharedMinecraftMapsZipHandlerState;
 use crate::http::handles::{
     api_v0_discord_roles_guild_categories, api_v0_discord_roles_guild_category_roles,
     api_v0_discord_roles_guilds, api_v0_health, api_v0_shared_minecraft_maps_list,
@@ -22,18 +21,19 @@ use crate::services::discord_roles::discord_roles_service::{
 };
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
-use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
+use crate::{
+    domain::shared_content::minecraft_maps_zips::MinecraftZipArchives,
+    http::handles::api_v0_shared_minecraft_maps_zip::ApiV0SharedMinecraftMapsZipHandlerState,
+};
 
 /// Builds the HTTP router with the shared application state.
 pub fn init_http(
     minecraft_maps_service: Arc<MinecraftMapsService>,
-    minecraft_maps_zips_service: Arc<MinecraftMapsZipsService>,
     minecraft_worlds_service: Arc<
         crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService,
     >,
-    minecraft_worlds_zips: Arc<
-        crate::domain::shared_content::minecraft_maps_zips::MinecraftZipArchives,
-    >,
+    minecraft_map_archives: Arc<MinecraftZipArchives>,
+    minecraft_world_archives: Arc<MinecraftZipArchives>,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
     discord_roles_service: Option<Arc<DiscordRolesService>>,
 ) -> Router {
@@ -51,16 +51,14 @@ pub fn init_http(
             "/api/v0/shared/minecraft/maps/{slug}/yaml",
             get(api_v0_shared_minecraft_maps_yaml::api_v0_shared_minecraft_maps_yaml),
         )
-        .with_state(Arc::clone(&minecraft_maps_service));
-
-    let zip_router = Router::new()
+        .with_state(Arc::clone(&minecraft_maps_service))
         .route(
             "/api/v0/shared/minecraft/maps/{slug}/zip",
             get(api_v0_shared_minecraft_maps_zip::api_v0_shared_minecraft_maps_zips),
         )
         .with_state(ApiV0SharedMinecraftMapsZipHandlerState {
             minecraft_maps: minecraft_maps_service,
-            minecraft_zips: minecraft_maps_zips_service,
+            minecraft_zips: minecraft_map_archives,
         });
 
     let worlds_router = Router::new()
@@ -68,7 +66,7 @@ pub fn init_http(
         .route("/api/v0/shared/minecraft/worlds/{slug}/yaml", get(crate::http::handles::api_v0_shared_minecraft_worlds_yaml::api_v0_shared_minecraft_worlds_yaml))
         .with_state(minecraft_worlds_service.clone())
         .merge(Router::new().route("/api/v0/shared/minecraft/worlds/{slug}/zip", get(crate::http::handles::api_v0_shared_minecraft_worlds_zip::api_v0_shared_minecraft_worlds_zips))
-            .with_state(crate::http::handles::api_v0_shared_minecraft_worlds_zip::ApiV0SharedMinecraftWorldsZipHandlerState { minecraft_worlds: minecraft_worlds_service, minecraft_zips: minecraft_worlds_zips }));
+            .with_state(crate::http::handles::api_v0_shared_minecraft_worlds_zip::ApiV0SharedMinecraftWorldsZipHandlerState { minecraft_worlds: minecraft_worlds_service, minecraft_zips: minecraft_world_archives }));
 
     let minecraft_status_router = Router::new()
         .route(
@@ -87,7 +85,6 @@ pub fn init_http(
 
     let mut router = utils_router
         .merge(maps_router)
-        .merge(zip_router)
         .merge(worlds_router)
         .merge(minecraft_status_router);
 
@@ -169,7 +166,7 @@ mod tests {
     };
     use tower::ServiceExt;
 
-    use super::{DiscordRolesService, MinecraftMapsService, MinecraftMapsZipsService, init_http};
+    use super::{DiscordRolesService, MinecraftMapsService, init_http};
     use crate::{
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
         domain::shared_content::{
@@ -214,10 +211,12 @@ mod tests {
 
         init_http(
             catalog,
-            Arc::new(MinecraftMapsZipsService::new(Arc::new(
-                MinecraftZipArchives::new(shared, MinecraftArchiveKind::Map),
-            ))),
-            Arc::new(crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService::new(Arc::new(crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(shared)))),
+            Arc::new(
+                crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService::new(
+                    Arc::new(crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(shared)),
+                ),
+            ),
+            Arc::new(MinecraftZipArchives::new(shared, MinecraftArchiveKind::Map)),
             Arc::new(MinecraftZipArchives::new(shared, MinecraftArchiveKind::World)),
             checker,
             discord_roles,
