@@ -30,25 +30,13 @@ use crate::services::discord_roles::discord_roles_service::DiscordRolesService;
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 
+const MGDS_LOGO: &str = include_str!("logo.txt");
+
 #[tokio::main]
 async fn main() -> ExitCode {
     tracing_subscriber::fmt::init();
 
-    let logo = r#"⠀⠀⠀⠀⠀⠀⢀⣀⣀⣀⣀⣀⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⣤⡤⠤⠤⠄⠀⠀⠀⠀⠀⠀⠀⣠⣶⣶⣦⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⠀⣠⣴⣶⣿⣿⣿⣿⡿⠿⠟⠛⠛⠋⠉⠉⢉⣩⣤⣤⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⣿⣿⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⢰⣿⣿⣿⣿⣿⠋⠀⠀⠀⠀⠀⠀⠀⠀⢠⣿⣿⣿⣿⣿⡇⠀⠀⠀⠀⠀  ⠀⠀ ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣻⣿⣿⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⢸⣿⣿⣿⢿⣿⣧⡀⠀⠀⠀⠀⠀⠀⢀⣾⣿⡿⣿⣿⣿⡇⠀⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄⢀⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⣷⡀
-⢸⣿⣿⣿⠈⣿⣿⣷⡀⠀⠀⠀⠀⢀⣾⣿⡿⠁⣿⣿⣿⡇⣼⣿⣿⣿⠟⠛⠛⠻⢿⣿⣿⣿⡇⣾⣿⣿⣿⠟⠛⠛⠻⣿⣿⣿⣿⠀⣿⣿⣿⡿⠛⠛⠛⠛⠛⠻⠿⠇
-⢸⣿⣿⣿⠀⠘⣿⣿⣷⡀⠀⠀⠀⣼⣿⡿⠁⠀⣿⣿⣿⡇⣿⣿⣿⡇⠀⠀⠀⠀⢸⣿⣿⣿⡇⣿⣿⣿⡇⠀⠀⠀⠀⢸⣿⣿⣿⠀⣿⣿⣿⣷⣤⣤⣤⣤⣀⡀⠀⠀
-⢸⣿⣿⣿⠀⠀⠹⣿⣿⣷⡀⠀⣼⣿⣿⠃⠀⠀⣿⣿⣿⡇⣿⣿⣿⡇⠀⠀⠀⠀⢸⣿⣿⣿⡇⣿⣿⣿⡇⠀⠀⠀⠀⢸⣿⣿⣿⠀⠙⢿⣿⣿⣿⣿⣿⣿⣿⣿⣷⡀
-⢸⣿⣿⣿⠀⠀⠀⠹⣿⣿⣧⣼⣿⣿⠃⠀⠀⠀⣿⣿⣿⡇⣿⣿⣿⣧⣀⠀⠀⢀⣼⣿⣿⣿⡇⣿⣿⣿⣇⠀⠀⠀⠀⣼⣿⣿⣿⠀⠀⠀⠀⠈⠉⠉⠉⢻⣿⣿⣿⡇
-⢸⣿⣿⣿⠀⠀⠀⠀⢻⣿⣿⣿⣿⠇⠀⠀⠀⠀⣿⣿⣿⡇⠹⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⣿⣷⣦⣤⣤⣤⣴⣾⣿⣿⣿⠇
-⠸⣿⣿⣿⠀⠀⠀⠀⠀⢿⣿⣿⠏⠀⠀⠀⠀⠀⣿⣿⣿⠃⠀⠈⠛⠿⠿⠿⠿⠟⢻⣿⣿⣿⡇⠈⠻⢿⣿⣿⣿⣿⡿⢿⣿⣿⡿⠀⠻⣿⣿⣿⣿⣿⣿⣿⣿⡿⠋⠀
-   ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣴⣶⣦⡀⠀⠀⠀⢀⣼⣿⣿⣿⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⠀⠀⠀  ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠏⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
-⠀⠀⠀⠀ ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠈⠛⠿⠿⠿⠿⠿⠟⠛⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀"#;
-
-    println!("{}", logo);
+    println!("{}", MGDS_LOGO);
 
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
