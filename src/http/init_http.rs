@@ -199,15 +199,17 @@ mod tests {
         catalog: Arc<MinecraftMapsService>,
         shared: &Path,
     ) -> Router {
-        let checker = MinecraftServerStatusChecker::new(ConfigMinecraftServersStatusChecker {
-            check_duration_in_seconds: 60,
-            minecraft_server_to_check: vec![MinecraftServerToCheck {
-                slug: "alpha".into(),
-                host: "127.0.0.1".into(),
-                port: 1,
-                must_work: false,
-            }],
-        });
+        let checker = Arc::new(MinecraftServerStatusChecker::new(
+            ConfigMinecraftServersStatusChecker {
+                check_duration_in_seconds: 60,
+                minecraft_server_to_check: vec![MinecraftServerToCheck {
+                    slug: "alpha".into(),
+                    host: "127.0.0.1".into(),
+                    port: 1,
+                    must_work: false,
+                }],
+            },
+        ));
 
         init_http(
             catalog,

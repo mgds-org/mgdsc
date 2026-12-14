@@ -68,7 +68,7 @@ impl MinecraftServerStatusChecker {
     const MAX_CONCURRENT_CHECKS: usize = 8;
     const CONNECTION_TIMEOUT: Duration = Duration::from_secs(3);
 
-    pub fn new(config: ConfigMinecraftServersStatusChecker) -> Arc<Self> {
+    pub fn new(config: ConfigMinecraftServersStatusChecker) -> Self {
         let initial_statuses = config
             .minecraft_server_to_check
             .iter()
@@ -79,13 +79,13 @@ impl MinecraftServerStatusChecker {
             .iter()
             .map(|server| server.slug.clone())
             .collect();
-        Arc::new(Self {
+        Self {
             server_stats_index: RwLock::new(Arc::new(initial_statuses)),
 
             config,
             configured_slugs: Arc::new(configured_slugs),
             rebuild_lock: Mutex::new(()),
-        })
+        }
     }
 
     /// Marks a server as intentionally shut down until it responds again.
