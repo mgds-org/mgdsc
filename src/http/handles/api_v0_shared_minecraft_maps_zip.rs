@@ -7,14 +7,15 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::http::error::ApiError;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
-use crate::services::shared_content::minecraft_maps_zips_service::MinecraftMapsZipsService;
+use crate::{
+    domain::shared_content::minecraft_maps_zips::MinecraftZipArchives, http::error::ApiError,
+};
 
 #[derive(Clone)]
 pub struct ApiV0SharedMinecraftMapsZipHandlerState {
     pub minecraft_maps: Arc<MinecraftMapsService>,
-    pub minecraft_zips: Arc<MinecraftMapsZipsService>,
+    pub minecraft_zips: Arc<MinecraftZipArchives>,
 }
 
 /// `GET /api/v0/shared/minecraft/maps/{slug}/zip`
@@ -26,7 +27,7 @@ pub async fn api_v0_shared_minecraft_maps_zips(
     Path(slug): Path<String>,
 ) -> Response {
     match state.minecraft_maps.get_minecraft_map_public(&slug) {
-        Ok(Some(map)) if !map.preview => match state.minecraft_zips.get_minecraft_map_zip(&slug) {
+        Ok(Some(map)) if !map.preview => match state.minecraft_zips.get_by_slug(&slug) {
             Some(path_to_zip) => {
                 let Some(filename) = path_to_zip.file_name().and_then(|name| name.to_str()) else {
                     return ApiError::Internal.into_response();
