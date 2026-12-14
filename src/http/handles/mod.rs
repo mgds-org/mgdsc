@@ -1,13 +1,7 @@
-pub mod api_v0_discord_roles_guild_categories;
-pub mod api_v0_discord_roles_guild_category_roles;
-pub mod api_v0_discord_roles_guilds;
+pub mod api_v0_discord_roles;
 pub mod api_v0_health;
-pub mod api_v0_shared_minecraft_maps_list;
-pub mod api_v0_shared_minecraft_maps_yaml;
-pub mod api_v0_shared_minecraft_maps_zip;
-pub mod api_v0_shared_minecraft_worlds_list;
-pub mod api_v0_shared_minecraft_worlds_yaml;
-pub mod api_v0_shared_minecraft_worlds_zip;
+pub mod api_v0_shared_minecraft_maps;
+pub mod api_v0_shared_minecraft_worlds;
 pub mod api_v0_status;
 pub mod api_v0_status_minecraft_servers;
 pub mod api_v0_version;

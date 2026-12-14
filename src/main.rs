@@ -50,11 +50,20 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     info!("mgdsc: {}", build_info::version());
 
+    // init config
     let config_path = envs::Envs::MgdscConfig.get_env_val();
     let config_path: Option<PathBuf> = config_path.map(PathBuf::from);
 
-    // init config
     let config = ConfigLoader::new().load(config_path.as_ref())?;
+
+    // init fs infra for resources.
+    let roots = ResourceRoots::new(
+        &config.resources.content_base_path,
+        &config.resources.shared_base_path,
+        &config.resources.examples_base_path,
+    );
+
+    unpack_resources(&roots)?;
 
     // init services
     let minecraft_servers_status_checker = Arc::new(MinecraftServerStatusChecker::new(
@@ -66,6 +75,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let discord_roles_service = if config.discord_roles.guilds.is_empty() {
         None
     } else {
+        // check that bot token exist when role guild are configured.
         let bot_token = config
             .discord_roles
             .bot_token
@@ -84,15 +94,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ))
     };
 
-    let roots = ResourceRoots::new(
-        &config.resources.content_base_path,
-        &config.resources.shared_base_path,
-        &config.resources.examples_base_path,
-    );
-
-    unpack_resources(&roots)?;
-
-    // init services that need fs.
+    // init services that need fs infra.
     let minecraft_maps = Arc::new(MinecraftMaps::new(&roots.content_root));
     let minecraft_maps_service = Arc::new(MinecraftMapsService::new(minecraft_maps));
     let minecraft_zip_archives = Arc::new(MinecraftZipArchives::new(
@@ -108,6 +110,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             minecraft_worlds,
         ),
     );
+
+    // init schedules.
 
     // init rebuild_index service.
     let mut services_to_rebuild: Vec<(&str, Arc<dyn IndexRebuildable>)> = vec![
