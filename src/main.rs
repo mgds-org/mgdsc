@@ -57,8 +57,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config = ConfigLoader::new().load(config_path.as_ref())?;
 
     // init services
-    let minecraft_servers_status_checker =
-        MinecraftServerStatusChecker::new(config.minecraft_servers_status_checker);
+    let minecraft_servers_status_checker = Arc::new(MinecraftServerStatusChecker::new(
+        config.minecraft_servers_status_checker,
+    ));
 
     let discord_roles_check_duration = config.discord_roles.check_duration_in_seconds;
 
