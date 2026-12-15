@@ -108,24 +108,169 @@ The port must be a number from `0` to `65535`. Port `0` lets the operating syste
 
 ## API
 
-All data is served by the API, which is versioned: the current version is `v0`, under `/api/v0`.
+All data is served by the API, which is versioned: the current version is `v0`, under `/api/v0`. Every endpoint answers JSON and supports only `GET`; any other method on a known route returns `405`.
 
-| Endpoint | Purpose |
+> **Note:** there is no dedicated documentation repository yet, so this README is the canonical REST API documentation. It is kept in sync with the handlers in `src/http/handles/`; update it whenever an endpoint changes.
+
+### Conventions
+
+- Responses use the `application/json` content type.
+- Path parameters such as `{slug}`, `{guild_name}` and `{category_name}` are URL-encoded by the client.
+- Errors always use the same object:
+
+  ```json
+  { "error": "not_found", "message": "map 'example-map' not found" }
+  ```
+
+  | HTTP status | `error` | When |
+  | --- | --- | --- |
+  | `400` | `bad_request` | Malformed request (for example, an invalid path) |
+  | `404` | `not_found` | Unknown route, unresolvable slug, or unpublished content |
+  | `405` | `method_not_allowed` | Method other than `GET` on a known route |
+  | `500` | `internal_error` | Corrupt metadata or an unexpected server failure |
+
+- `release_date` is an ISO-8601 date (`yyyy-MM-dd`).
+- `zip_sha256` is the SHA-256 checksum of the archive as 64 lowercase hex characters.
+
+### Endpoint overview
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v0/health` | Liveness check |
+| `GET` | `/api/v0/status` | Simple readiness check |
+| `GET` | `/api/v0/version` | Running server version |
+| `GET` | `/api/v0/shared/minecraft/maps/list` | Slugs of all published Minecraft maps |
+| `GET` | `/api/v0/shared/minecraft/maps/{slug}/yaml` | Public metadata of a published map |
+| `GET` | `/api/v0/shared/minecraft/maps/{slug}/zip` | `X-Accel-Redirect` response for a published map archive |
+| `GET` | `/api/v0/shared/minecraft/worlds/list` | Slugs of all published Minecraft worlds |
+| `GET` | `/api/v0/shared/minecraft/worlds/{slug}/yaml` | Public metadata of a published world |
+| `GET` | `/api/v0/shared/minecraft/worlds/{slug}/zip` | `X-Accel-Redirect` response for a published world archive |
+| `GET` | `/api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
+| `GET` | `/api/v0/status/minecraft/servers/list` | Object containing the slugs of all configured Minecraft servers |
+| `GET` | `/api/v0/status/minecraft/servers/{slug}` | Status object for one configured server |
+| `GET` | `/api/v0/discord/roles/guilds` | Names of the guilds known to the Discord roles service |
+| `GET` | `/api/v0/discord/roles/guilds/{guild_name}/categories` | Role category names of one guild |
+| `GET` | `/api/v0/discord/roles/guilds/{guild_name}/categories/{category_name}/roles` | Roles of one category in one guild |
+
+The Discord endpoints are registered only when `discord_roles.guilds` is non-empty and a `botToken` is configured; otherwise they return `404 not_found`. See the config example in `src/config/config.default.yaml`.
+
+### Utility endpoints
+
+| Endpoint | Response |
 | --- | --- |
-| `GET /api/v0/health` | Liveness check, returns `{"health":"ok"}` |
-| `GET /api/v0/status` | Same with Health but `{"status": "ok"}` |
-| `GET /api/v0/version` | Reports the running version of the server |
-| `GET /api/v0/shared/minecraft/maps/list` | Slugs of all published Minecraft maps |
-| `GET /api/v0/shared/minecraft/maps/{slug}/yaml` | Public metadata of a published map |
-| `GET /api/v0/shared/minecraft/maps/{slug}/zip` | `X-Accel-Redirect` response for a published map archive |
-| `GET /api/v0/shared/minecraft/worlds/list` | Slugs of published Minecraft worlds |
-| `GET /api/v0/shared/minecraft/worlds/{slug}/yaml` | Public metadata of a published world |
-| `GET /api/v0/shared/minecraft/worlds/{slug}/zip` | Download a published world archive via nginx |
-| `GET /api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
-| `GET /api/v0/status/minecraft/servers/list` | Object containing slugs of all configured Minecraft servers |
-| `GET /api/v0/status/minecraft/servers/{slug}` | Status object for one configured server; an unknown slug returns a JSON `404` |
+| `GET /api/v0/health` | `{"health":"ok"}` |
+| `GET /api/v0/status` | `{"status":"ok"}` |
+| `GET /api/v0/version` | `{"version":"<build version>"}` |
 
-Minecraft server statuses are objects with a `status` field: `{"status":"unknown"}` (before the first check), `{"status":"online"}`, `{"status":"offline"}`, or `{"status":"shutdown"}`. `online` means the configured address accepted a TCP connection. The list response is `{"servers":["slug", ...]}`. Errors use `{"error":"not_found","message":"..."}` (with corresponding codes `bad_request`, `method_not_allowed`, or `internal_error`). A configured server with slug `list` cannot be fetched at `/api/v0/status/minecraft/servers/list`, because that path is reserved for the list route.
+`health` and `status` are plain liveness checks. The version comes from the `VERSION` file or `MGDSC_VERSION` at build time (see [Versioning](#versioning)).
+
+### Minecraft maps
+
+A map is published when its YAML metadata has `published: true`. Unpublished maps are never exposed: they are absent from the list and return `404` from the `yaml` and `zip` endpoints.
+
+**`GET /api/v0/shared/minecraft/maps/list`** — JSON array of slugs of all published maps, sorted alphabetically:
+
+```json
+["example-map", "map #雪"]
+```
+
+**`GET /api/v0/shared/minecraft/maps/{slug}/yaml`** — public metadata of a published map. The internal `published` flag is not included, and keys are `snake_case`:
+
+```json
+{
+  "slug": "example-map",
+  "name": "Example Map",
+  "authors": ["Author One", "Author Two"],
+  "description": "A short description of the map.",
+  "license": "CC BY-SA 4.0",
+  "map_version": "1.0.0",
+  "release_date": "2026-01-01",
+  "minecraft_version": "1.21.4",
+  "preview": false,
+  "zip_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
+Returns `404 not_found` for an unknown or unpublished slug, and `500 internal_error` if the metadata file cannot be parsed.
+
+**`GET /api/v0/shared/minecraft/maps/{slug}/zip`** — never streams bytes. It returns `200` with an `X-Accel-Redirect: /_internal/minecraft-map-archives/<filename>` header and `{"status":"ok"}`, so nginx serves the archive (see the nginx snippet above). It requires the map to be published, to have `preview: false`, and to have a matching ZIP in the shared directory; otherwise it returns `404 not_found`.
+
+### Minecraft worlds
+
+Worlds follow the same publication rules as maps: only YAML files with `published: true` are exposed.
+
+**`GET /api/v0/shared/minecraft/worlds/list`** — JSON array of slugs of all published worlds:
+
+```json
+["example-world"]
+```
+
+**`GET /api/v0/shared/minecraft/worlds/{slug}/yaml`** — public metadata of a published world, without the `published` flag:
+
+```json
+{
+  "slug": "example-world",
+  "name": "Example World",
+  "description": "A completed MGDS server world.",
+  "minecraft_version": "1.21.4",
+  "release_date": "2026-01-01",
+  "zip_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
+Returns `404 not_found` for an unknown or unpublished slug.
+
+**`GET /api/v0/shared/minecraft/worlds/{slug}/zip`** — returns `200` with `X-Accel-Redirect: /_internal/minecraft-world-archives/<filename>` and `{"status":"ok"}`, mirroring the map ZIP endpoint. The world must be published and have a matching ZIP; otherwise `404 not_found`.
+
+### Minecraft server statuses
+
+Configured servers come from `minecraft_servers_status_checker.minecraftServerToCheck`. The checker refreshes statuses every `checkDurationInSeconds`; before the first check every server reports `unknown`.
+
+A status object has a single `status` field:
+
+| Value | Meaning |
+| --- | --- |
+| `unknown` | Not checked yet |
+| `online` | The configured address accepted a TCP connection |
+| `offline` | The check failed |
+| `shutdown` | The server is marked as intentionally shut down |
+
+**`GET /api/v0/status/minecraft/servers`** — object mapping every configured slug to its status:
+
+```json
+{
+  "survival": { "status": "online" },
+  "creative": { "status": "offline" }
+}
+```
+
+**`GET /api/v0/status/minecraft/servers/list`** — configured slugs:
+
+```json
+{ "servers": ["survival", "creative"] }
+```
+
+**`GET /api/v0/status/minecraft/servers/{slug}`** — status of one configured server; an unknown slug returns `404 not_found`. A configured server whose slug is `list` cannot be fetched individually, because `/api/v0/status/minecraft/servers/list` is reserved for the list route.
+
+### Discord roles
+
+These endpoints expose the role cache built by the Discord roles service. Guilds and categories are identified by their configured names (see `discord_roles.guilds` in the config).
+
+**`GET /api/v0/discord/roles/guilds`** — array of guild names in the index:
+
+```json
+["mgds"]
+```
+
+**`GET /api/v0/discord/roles/guilds/{guild_name}/categories`** — array of role category names for one guild:
+
+```json
+["games", "regions"]
+```
+
+**`GET /api/v0/discord/roles/guilds/{guild_name}/categories/{category_name}/roles`** — array of Discord role objects for one category, serialized by serenity. Each object includes `id`, `guild_id`, `name`, `color`, `colors`, `hoist`, `managed`, `mentionable`, `permissions`, `position`, `tags`, `icon` and `unicode_emoji`.
+
+Unknown guild or category names return an empty array (`[]`). When the Discord roles service is not configured, all three routes return `404 not_found`.
 
 Clients (the website, bots) should take the base address of the API from their own configuration instead of hardcoding it.
 
