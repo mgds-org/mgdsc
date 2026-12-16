@@ -193,7 +193,7 @@ A map is published when its YAML metadata has `published: true`. Unpublished map
 
 Returns `404 not_found` for an unknown or unpublished slug, and `500 internal_error` if the metadata file cannot be parsed.
 
-**`GET /api/v0/shared/minecraft/maps/{slug}/zip`** — never streams bytes. It returns `200` with an `X-Accel-Redirect: /_internal/minecraft-map-archives/<filename>` header and `{"status":"ok"}`, so nginx serves the archive (see the nginx snippet above). It requires the map to be published, to have `preview: false`, and to have a matching ZIP in the shared directory; otherwise it returns `404 not_found`.
+**`GET /api/v0/shared/minecraft/maps/{slug}/zip`** — never streams bytes. It returns `200` with `X-Accel-Redirect: /_internal/minecraft-map-archives/<filename>`, `Content-Disposition: attachment; filename="<slug>.zip"` (so browsers save it as `<slug>.zip` instead of `zip.zip`), and `{"status":"ok"}`, so nginx serves the archive (see the nginx snippet above). It requires the map to be published, to have `preview: false`, and to have a matching ZIP in the shared directory; otherwise it returns `404 not_found`.
 
 ### Minecraft worlds
 
@@ -220,7 +220,7 @@ Worlds follow the same publication rules as maps: only YAML files with `publishe
 
 Returns `404 not_found` for an unknown or unpublished slug.
 
-**`GET /api/v0/shared/minecraft/worlds/{slug}/zip`** — returns `200` with `X-Accel-Redirect: /_internal/minecraft-world-archives/<filename>` and `{"status":"ok"}`, mirroring the map ZIP endpoint. The world must be published and have a matching ZIP; otherwise `404 not_found`.
+**`GET /api/v0/shared/minecraft/worlds/{slug}/zip`** — returns `200` with `X-Accel-Redirect: /_internal/minecraft-world-archives/<filename>`, `Content-Disposition: attachment; filename="<slug>.zip"`, and `{"status":"ok"}`, mirroring the map ZIP endpoint. The world must be published and have a matching ZIP; otherwise `404 not_found`.
 
 ### Minecraft server statuses
 

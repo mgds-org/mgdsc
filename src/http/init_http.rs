@@ -319,6 +319,10 @@ mod tests {
             "/_internal/minecraft-world-archives/example-world.zip"
         );
         assert_eq!(response.headers()[CONTENT_TYPE], "application/zip");
+        assert_eq!(
+            response.headers()["content-disposition"],
+            "attachment; filename=\"example-world.zip\""
+        );
         for path in [
             "/api/v0/shared/minecraft/worlds/hidden/zip",
             "/api/v0/shared/minecraft/worlds/missing/yaml",
@@ -415,6 +419,10 @@ mod tests {
             );
             if downloadable {
                 assert_eq!(response.headers()[CONTENT_TYPE], "application/zip");
+                assert_eq!(
+                    response.headers()["content-disposition"],
+                    "attachment; filename=\"example-map.zip\""
+                );
             }
         }
         fs::remove_dir_all(root).unwrap();
@@ -511,6 +519,20 @@ mod tests {
                 } else {
                     "application/json"
                 }),
+                "{slug}"
+            );
+            let expected_disposition = if slug == "map #雪" {
+                "attachment; filename=\"map_#_.zip\"; filename*=UTF-8''map%20#%E9%9B%AA.zip"
+            } else {
+                // Only two downloadable ASCII slugs exist: "downloadable" and "map #雪".
+                "attachment; filename=\"downloadable.zip\""
+            };
+            assert_eq!(
+                response
+                    .headers()
+                    .get("content-disposition")
+                    .map(|value| value.to_str().unwrap()),
+                downloadable.then_some(expected_disposition),
                 "{slug}"
             );
         }

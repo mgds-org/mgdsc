@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
     http::{
         HeaderValue, StatusCode,
-        header::{CONTENT_TYPE, HeaderName},
+        header::{CONTENT_DISPOSITION, CONTENT_TYPE, HeaderName},
     },
     response::{IntoResponse, Response},
 };
@@ -66,12 +66,18 @@ pub async fn api_v0_shared_minecraft_worlds_zips(
                 let Some(filename) = path_to_zip.file_name().and_then(|name| name.to_str()) else {
                     return ApiError::Internal.into_response();
                 };
+                let Some(content_disposition) =
+                    crate::http::handles::zip_content_disposition(filename)
+                else {
+                    return ApiError::Internal.into_response();
+                };
                 match HeaderValue::from_str(&archive_uri(filename)) {
                     Ok(path) => (
                         StatusCode::OK,
                         [
                             (HeaderName::from_static("x-accel-redirect"), path),
                             (CONTENT_TYPE, HeaderValue::from_static("application/zip")),
+                            (CONTENT_DISPOSITION, content_disposition),
                         ],
                     )
                         .into_response(),
