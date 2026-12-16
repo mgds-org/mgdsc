@@ -3,7 +3,10 @@ use std::{fmt::Write, sync::Arc};
 use axum::{
     Json,
     extract::{Path, State},
-    http::{HeaderValue, StatusCode, header::HeaderName},
+    http::{
+        HeaderValue, StatusCode,
+        header::{CONTENT_TYPE, HeaderName},
+    },
     response::{IntoResponse, Response},
 };
 
@@ -66,8 +69,10 @@ pub async fn api_v0_shared_minecraft_worlds_zips(
                 match HeaderValue::from_str(&archive_uri(filename)) {
                     Ok(path) => (
                         StatusCode::OK,
-                        [(HeaderName::from_static("x-accel-redirect"), path)],
-                        Json(serde_json::json!({ "status": "ok" })),
+                        [
+                            (HeaderName::from_static("x-accel-redirect"), path),
+                            (CONTENT_TYPE, HeaderValue::from_static("application/zip")),
+                        ],
                     )
                         .into_response(),
                     Err(_) => ApiError::Internal.into_response(),

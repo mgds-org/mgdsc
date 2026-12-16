@@ -318,6 +318,7 @@ mod tests {
             response.headers()["x-accel-redirect"],
             "/_internal/minecraft-world-archives/example-world.zip"
         );
+        assert_eq!(response.headers()[CONTENT_TYPE], "application/zip");
         for path in [
             "/api/v0/shared/minecraft/worlds/hidden/zip",
             "/api/v0/shared/minecraft/worlds/missing/yaml",
@@ -403,10 +404,18 @@ mod tests {
                 request(router.clone(), metadata, "GET").await.0,
                 if visible { 200 } else { 404 }
             );
+            let response = router
+                .clone()
+                .oneshot(Request::builder().uri(zip).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
             assert_eq!(
-                request(router.clone(), zip, "GET").await.0,
+                response.status().as_u16(),
                 if downloadable { 200 } else { 404 }
             );
+            if downloadable {
+                assert_eq!(response.headers()[CONTENT_TYPE], "application/zip");
+            }
         }
         fs::remove_dir_all(root).unwrap();
     }
@@ -490,6 +499,18 @@ mod tests {
                     .get("x-accel-redirect")
                     .map(|value| value.to_str().unwrap()),
                 downloadable.then_some(expected.as_str()),
+                "{slug}"
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get(CONTENT_TYPE)
+                    .map(|value| value.to_str().unwrap()),
+                Some(if downloadable {
+                    "application/zip"
+                } else {
+                    "application/json"
+                }),
                 "{slug}"
             );
         }
