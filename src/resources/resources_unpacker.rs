@@ -214,7 +214,7 @@ mod tests {
 
         use crate::domain::shared_content::{
             minecraft_maps::MinecraftMaps,
-            minecraft_maps_zips::{MinecraftArchiveKind, MinecraftZipArchives},
+            minecraft_zip_archives::{MinecraftArchiveKind, MinecraftZipArchives},
         };
 
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/unpacker-test-links");
