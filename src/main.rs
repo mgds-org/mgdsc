@@ -19,7 +19,7 @@ use resources::{ResourceRoots, ResourcesUnpacker};
 
 use crate::config::ConfigLoader;
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
-use crate::domain::shared_content::minecraft_maps_zips::{
+use crate::domain::shared_content::minecraft_zip_archives::{
     MinecraftArchiveKind, MinecraftZipArchives,
 };
 use crate::http::init_http::init_http;

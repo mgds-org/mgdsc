@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::domain::shared_content::minecraft_maps_zips::MinecraftZipArchives;
+use crate::domain::shared_content::minecraft_zip_archives::MinecraftZipArchives;
 use crate::http::error::ApiError;
 use crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService;
 

@@ -20,7 +20,7 @@ use crate::services::discord_roles::discord_roles_service::{
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::{
-    domain::shared_content::minecraft_maps_zips::MinecraftZipArchives,
+    domain::shared_content::minecraft_zip_archives::MinecraftZipArchives,
     http::handles::api_v0_shared_minecraft_maps::ApiV0SharedMinecraftMapsZipHandlerState,
 };
 
@@ -186,7 +186,7 @@ mod tests {
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
         domain::shared_content::{
             minecraft_maps::MinecraftMaps,
-            minecraft_maps_zips::{MinecraftArchiveKind, MinecraftZipArchives},
+            minecraft_zip_archives::{MinecraftArchiveKind, MinecraftZipArchives},
         },
         services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
     };
