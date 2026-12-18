@@ -1,6 +1,14 @@
 use std::fmt::Write;
 
-use axum::http::HeaderValue;
+use crate::http::error::ApiError;
+use axum::{
+    http::{
+        HeaderValue, StatusCode,
+        header::{CONTENT_TYPE, HeaderName},
+    },
+    response::{IntoResponse, Response},
+};
+use std::path::Path;
 
 pub mod api_v0_discord_roles;
 pub mod api_v0_health;
@@ -56,4 +64,30 @@ pub(crate) fn zip_content_disposition(filename: &str) -> Option<HeaderValue> {
     }
 
     HeaderValue::from_str(&value).ok()
+}
+
+/// Builds an internal redirect for an inline WebP preview.
+pub(crate) fn preview_response(path: &Path, prefix: &str) -> Response {
+    let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+        return ApiError::Internal.into_response();
+    };
+    let mut uri = prefix.to_owned();
+    for byte in filename.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            uri.push(char::from(byte));
+        } else {
+            write!(uri, "%{byte:02X}").expect("writing to a String cannot fail");
+        }
+    }
+    match HeaderValue::from_str(&uri) {
+        Ok(uri) => (
+            StatusCode::OK,
+            [
+                (HeaderName::from_static("x-accel-redirect"), uri),
+                (CONTENT_TYPE, HeaderValue::from_static("image/webp")),
+            ],
+        )
+            .into_response(),
+        Err(_) => ApiError::Internal.into_response(),
+    }
 }

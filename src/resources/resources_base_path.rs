@@ -8,6 +8,10 @@ pub enum ResourcesBasePath {
     /// Minecraft server world ZIP archives.
     WorldArchives,
 
+    /// Minecraft map and world preview images.
+    MapPreviews,
+    WorldPreviews,
+
     /// Minecraft map YAML holding map metadata.
     MapMetadata,
 
@@ -22,9 +26,11 @@ pub enum ResourcesBasePath {
 
 impl ResourcesBasePath {
     /// Every directory that must exist on disk (for empty forks).
-    pub const ALL: [ResourcesBasePath; 6] = [
+    pub const ALL: [ResourcesBasePath; 8] = [
         ResourcesBasePath::MapArchives,
         ResourcesBasePath::WorldArchives,
+        ResourcesBasePath::MapPreviews,
+        ResourcesBasePath::WorldPreviews,
         ResourcesBasePath::MapMetadata,
         ResourcesBasePath::WorldMetadata,
         ResourcesBasePath::ExampleWorldMetadata,
@@ -36,6 +42,8 @@ impl ResourcesBasePath {
         match self {
             Self::MapArchives => "minecraft_maps_zips/",
             Self::WorldArchives => "minecraft_worlds_zips/",
+            Self::MapPreviews => "minecraft_maps_previews/",
+            Self::WorldPreviews => "minecraft_worlds_previews/",
             Self::MapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
             Self::WorldMetadata | Self::ExampleWorldMetadata => "minecraft_worlds/",
         }
