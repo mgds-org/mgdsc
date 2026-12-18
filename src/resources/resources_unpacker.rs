@@ -39,7 +39,10 @@ impl ResourceRoots {
     fn root_for(&self, directory: ResourcesBasePath) -> &Path {
         match directory {
             ResourcesBasePath::MapMetadata | ResourcesBasePath::WorldMetadata => &self.content_root,
-            ResourcesBasePath::MapArchives | ResourcesBasePath::WorldArchives => &self.shared_root,
+            ResourcesBasePath::MapArchives
+            | ResourcesBasePath::WorldArchives
+            | ResourcesBasePath::MapPreviews
+            | ResourcesBasePath::WorldPreviews => &self.shared_root,
             ResourcesBasePath::ExampleMapMetadata | ResourcesBasePath::ExampleWorldMetadata => {
                 &self.examples_root
             }
@@ -213,8 +216,8 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         use crate::domain::shared_content::{
+            minecraft_files::{MinecraftContentKind, MinecraftFiles},
             minecraft_maps::MinecraftMaps,
-            minecraft_zip_archives::{MinecraftArchiveKind, MinecraftZipArchives},
         };
 
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/unpacker-test-links");
@@ -257,8 +260,8 @@ mod tests {
         fs::create_dir_all(&archives).unwrap();
         fs::write(outside.join("linked.zip"), b"external archive").unwrap();
         symlink(outside.join("linked.zip"), archives.join("linked.zip")).unwrap();
-        let zips = MinecraftZipArchives::new(&roots.shared_root, MinecraftArchiveKind::Map);
-        assert!(zips.get_by_slug("linked").is_none());
+        let zips = MinecraftFiles::new(&roots.shared_root, MinecraftContentKind::Map);
+        assert!(zips.archive_by_slug("linked").is_none());
 
         fs::remove_dir_all(base).unwrap();
     }
@@ -269,6 +272,8 @@ mod tests {
         let mut roots = roots(base.path().to_owned());
         let unpacker = ResourcesUnpacker::new("version");
         assert!(unpacker.unpack(&roots).unwrap());
+        assert!(roots.shared_root.join("minecraft_maps_previews").is_dir());
+        assert!(roots.shared_root.join("minecraft_worlds_previews").is_dir());
 
         roots.examples_root = base.path().join("restored-examples");
         assert!(unpacker.unpack(&roots).unwrap());

@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::domain::shared_content::minecraft_zip_archives::MinecraftZipArchives;
+use crate::domain::shared_content::minecraft_files::MinecraftFiles;
 use crate::http::error::ApiError;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 
@@ -47,9 +47,9 @@ pub async fn api_v0_shared_minecraft_maps_yaml(
 }
 
 #[derive(Clone)]
-pub struct ApiV0SharedMinecraftMapsZipHandlerState {
+pub struct ApiV0SharedMinecraftMapsFileHandlerState {
     pub minecraft_maps: Arc<MinecraftMapsService>,
-    pub minecraft_zips: Arc<MinecraftZipArchives>,
+    pub minecraft_files: Arc<MinecraftFiles>,
 }
 
 /// `GET /api/v0/shared/minecraft/maps/{slug}/zip`
@@ -57,11 +57,11 @@ pub struct ApiV0SharedMinecraftMapsZipHandlerState {
 /// Returns an `X-Accel-Redirect` response for a published map archive with preview disabled. Nginx
 /// can use that header to serve the file without copying it through Rust.
 pub async fn api_v0_shared_minecraft_maps_zips(
-    State(state): State<ApiV0SharedMinecraftMapsZipHandlerState>,
+    State(state): State<ApiV0SharedMinecraftMapsFileHandlerState>,
     Path(slug): Path<String>,
 ) -> Response {
     match state.minecraft_maps.get_minecraft_map_public(&slug) {
-        Ok(Some(map)) if !map.preview => match state.minecraft_zips.get_by_slug(&slug) {
+        Ok(Some(map)) if !map.preview => match state.minecraft_files.archive_by_slug(&slug) {
             Some(path_to_zip) => {
                 let Some(filename) = path_to_zip.file_name().and_then(|name| name.to_str()) else {
                     return ApiError::Internal.into_response();
@@ -101,4 +101,21 @@ fn archive_uri(filename: &str) -> String {
         }
     }
     uri
+}
+
+/// Returns the WebP preview for a published map via nginx.
+pub async fn api_v0_shared_minecraft_maps_preview(
+    State(state): State<ApiV0SharedMinecraftMapsFileHandlerState>,
+    Path(slug): Path<String>,
+) -> Response {
+    match state.minecraft_maps.get_minecraft_map_public(&slug) {
+        Ok(Some(_)) => match state.minecraft_files.preview_by_slug(&slug) {
+            Some(path) => {
+                crate::http::handles::preview_response(&path, "/_internal/minecraft-map-previews/")
+            }
+            None => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
+        },
+        Ok(None) => ApiError::NotFound(format!("map '{slug}' not found")).into_response(),
+        Err(_) => ApiError::Internal.into_response(),
+    }
 }

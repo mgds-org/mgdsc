@@ -66,9 +66,9 @@ The binary is written to `target/release/mgdsc` (or `target/debug/mgdsc` for a d
 
 On startup the server listens on `http://127.0.0.1:8080`, using the config embedded in the binary (`src/config/config.default.yaml`). To use another file, set `MGDSC_CONFIG` to its path; if the file does not exist, the embedded defaults are used again. The config sets the HTTP port and the content, shared and examples roots. The host is fixed to the loopback interface, so the server is meant to run behind a reverse proxy such as nginx.
 
-The proxy is also required for static files and map archives. The core itself serves only `/api/v0/*`: any static files supplied by the operator are meant to be served by the proxy, and the map ZIP endpoint answers with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
+The proxy is also required for static files, Minecraft archives, and preview images. The core itself serves only `/api/v0/*`: any static files supplied by the operator are meant to be served by the proxy, and the ZIP and preview endpoints answer with an `X-Accel-Redirect` header that nginx turns into the file response without copying the archive through Rust.
 
-Add these locations to the nginx `server` block. Point `alias` at the `minecraft_maps_zips/` subdirectory of the configured `resources.sharedBasePath`, and keep the trailing slash on both the URI prefix and the filesystem path.
+Add these locations to the nginx `server` block. Point each `alias` at the corresponding subdirectory of the configured `resources.sharedBasePath`, and keep the trailing slash on both the URI prefix and the filesystem path.
 
 ```nginx
 location /api/v0/ {
@@ -88,9 +88,25 @@ location ^~ /_internal/minecraft-map-archives/ {
     disable_symlinks on from=$document_root;
     default_type application/zip;
 }
+
+location ^~ /_internal/minecraft-map-previews/ {
+    internal;
+    alias /srv/mgdsc/data/shared/minecraft_maps_previews/;
+    disable_symlinks on from=$document_root;
+    default_type image/webp;
+}
+
+location ^~ /_internal/minecraft-world-previews/ {
+    internal;
+    alias /srv/mgdsc/data/shared/minecraft_worlds_previews/;
+    disable_symlinks on from=$document_root;
+    default_type image/webp;
+}
 ```
 
 When moving the shared directory, update `resources.sharedBasePath` and the nginx `alias`. The public download URL stays the same.
+
+Place preview images at `minecraft_maps_previews/<slug>.webp` or `minecraft_worlds_previews/<slug>.webp` inside the shared root. The corresponding `/preview` endpoint returns an `X-Accel-Redirect` with `Content-Type: image/webp` for a published object, or 404 if the object or image is unavailable. A map's `preview` metadata flag does not prevent access to its image.
 
 ## Minecraft server emulator
 
@@ -141,9 +157,11 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | `GET` | `/api/v0/version` | Running server version |
 | `GET` | `/api/v0/shared/minecraft/maps/list` | Slugs of all published Minecraft maps |
 | `GET` | `/api/v0/shared/minecraft/maps/{slug}/yaml` | Public metadata of a published map |
+| `GET` | `/api/v0/shared/minecraft/maps/{slug}/preview` | WebP preview for a published map |
 | `GET` | `/api/v0/shared/minecraft/maps/{slug}/zip` | `X-Accel-Redirect` response for a published map archive |
 | `GET` | `/api/v0/shared/minecraft/worlds/list` | Slugs of all published Minecraft worlds |
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/yaml` | Public metadata of a published world |
+| `GET` | `/api/v0/shared/minecraft/worlds/{slug}/preview` | WebP preview for a published world |
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/zip` | `X-Accel-Redirect` response for a published world archive |
 | `GET` | `/api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
 | `GET` | `/api/v0/status/minecraft/servers/list` | Object containing the slugs of all configured Minecraft servers |

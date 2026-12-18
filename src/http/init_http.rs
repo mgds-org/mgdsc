@@ -20,8 +20,8 @@ use crate::services::discord_roles::discord_roles_service::{
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::{
-    domain::shared_content::minecraft_zip_archives::MinecraftZipArchives,
-    http::handles::api_v0_shared_minecraft_maps::ApiV0SharedMinecraftMapsZipHandlerState,
+    domain::shared_content::minecraft_files::MinecraftFiles,
+    http::handles::api_v0_shared_minecraft_maps::ApiV0SharedMinecraftMapsFileHandlerState,
 };
 
 /// Builds the HTTP router with the shared application state.
@@ -30,8 +30,8 @@ pub fn init_http(
     minecraft_worlds_service: Arc<
         crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService,
     >,
-    minecraft_map_archives: Arc<MinecraftZipArchives>,
-    minecraft_world_archives: Arc<MinecraftZipArchives>,
+    minecraft_map_archives: Arc<MinecraftFiles>,
+    minecraft_world_archives: Arc<MinecraftFiles>,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
     discord_roles_service: Option<Arc<DiscordRolesService>>,
 ) -> Router {
@@ -54,9 +54,13 @@ pub fn init_http(
             "/api/v0/shared/minecraft/maps/{slug}/zip",
             get(api_v0_shared_minecraft_maps::api_v0_shared_minecraft_maps_zips),
         )
-        .with_state(ApiV0SharedMinecraftMapsZipHandlerState {
+        .route(
+            "/api/v0/shared/minecraft/maps/{slug}/preview",
+            get(api_v0_shared_minecraft_maps::api_v0_shared_minecraft_maps_preview),
+        )
+        .with_state(ApiV0SharedMinecraftMapsFileHandlerState {
             minecraft_maps: minecraft_maps_service,
-            minecraft_zips: minecraft_map_archives,
+            minecraft_files: minecraft_map_archives,
         });
 
     let worlds_router = Router::new()
@@ -75,10 +79,14 @@ pub fn init_http(
                     "/api/v0/shared/minecraft/worlds/{slug}/zip",
                     get(api_v0_shared_minecraft_worlds::api_v0_shared_minecraft_worlds_zips),
                 )
+                .route(
+                    "/api/v0/shared/minecraft/worlds/{slug}/preview",
+                    get(api_v0_shared_minecraft_worlds::api_v0_shared_minecraft_worlds_preview),
+                )
                 .with_state(
-                    api_v0_shared_minecraft_worlds::ApiV0SharedMinecraftWorldsZipHandlerState {
+                    api_v0_shared_minecraft_worlds::ApiV0SharedMinecraftWorldsFileHandlerState {
                         minecraft_worlds: minecraft_worlds_service,
-                        minecraft_zips: minecraft_world_archives,
+                        minecraft_files: minecraft_world_archives,
                     },
                 ),
         );
@@ -185,8 +193,8 @@ mod tests {
     use crate::{
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
         domain::shared_content::{
+            minecraft_files::{MinecraftContentKind, MinecraftFiles},
             minecraft_maps::MinecraftMaps,
-            minecraft_zip_archives::{MinecraftArchiveKind, MinecraftZipArchives},
         },
         services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
     };
@@ -233,8 +241,8 @@ mod tests {
                     Arc::new(crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(shared)),
                 ),
             ),
-            Arc::new(MinecraftZipArchives::new(shared, MinecraftArchiveKind::Map)),
-            Arc::new(MinecraftZipArchives::new(shared, MinecraftArchiveKind::World)),
+            Arc::new(MinecraftFiles::new(shared, MinecraftContentKind::Map)),
+            Arc::new(MinecraftFiles::new(shared, MinecraftContentKind::World)),
             checker,
             discord_roles,
         )
@@ -263,6 +271,79 @@ mod tests {
             .await
             .unwrap();
         (status, content_type, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn previews_require_published_content_and_redirect_webp() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (kind, example, published_field) in [
+            (
+                "maps",
+                include_str!(
+                    "../resources_data/examples/minecraft_maps/minecraft_map.example.yaml"
+                ),
+                "published: true",
+            ),
+            (
+                "worlds",
+                include_str!(
+                    "../resources_data/examples/minecraft_worlds/minecraft_world.example.yaml"
+                ),
+                "published: false",
+            ),
+        ] {
+            let singular = if kind == "maps" { "map" } else { "world" };
+            fs::create_dir_all(root.join(format!("minecraft_{kind}"))).unwrap();
+            fs::create_dir_all(root.join(format!("minecraft_{kind}_previews"))).unwrap();
+            for (slug, published, file) in [
+                ("special #雪", true, true),
+                ("hidden", false, true),
+                ("missing", true, false),
+            ] {
+                let yaml = example
+                    .replace(&format!("example-{singular}"), slug)
+                    .replace(published_field, &format!("published: {published}"))
+                    .replace("preview: false", "preview: true");
+                fs::write(root.join(format!("minecraft_{kind}/{slug}.yaml")), yaml).unwrap();
+                if file {
+                    fs::write(
+                        root.join(format!("minecraft_{kind}_previews/{slug}.webp")),
+                        b"image",
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        let app = router_with_maps(None, root, root);
+        for (kind, singular) in [("maps", "map"), ("worlds", "world")] {
+            for (slug, expected) in [
+                ("special%20%23%E9%9B%AA", 200),
+                ("hidden", 404),
+                ("missing", 404),
+                ("unknown", 404),
+            ] {
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .uri(format!("/api/v0/shared/minecraft/{kind}/{slug}/preview"))
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), expected);
+                if expected == 200 {
+                    assert_eq!(response.headers()[CONTENT_TYPE], "image/webp");
+                    assert_eq!(
+                        response.headers()["x-accel-redirect"],
+                        format!("/_internal/minecraft-{singular}-previews/{slug}.webp")
+                    );
+                    assert!(!response.headers().contains_key("content-disposition"));
+                }
+            }
+        }
     }
 
     #[tokio::test]

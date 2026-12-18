@@ -18,10 +18,8 @@ use tracing::{error, info};
 use resources::{ResourceRoots, ResourcesUnpacker};
 
 use crate::config::ConfigLoader;
+use crate::domain::shared_content::minecraft_files::{MinecraftContentKind, MinecraftFiles};
 use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
-use crate::domain::shared_content::minecraft_zip_archives::{
-    MinecraftArchiveKind, MinecraftZipArchives,
-};
 use crate::http::init_http::init_http;
 use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
     IndexRebuildable, RebuildIndexScheduler,
@@ -97,9 +95,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // init services that need fs infra.
     let minecraft_maps = Arc::new(MinecraftMaps::new(&roots.content_root));
     let minecraft_maps_service = Arc::new(MinecraftMapsService::new(minecraft_maps));
-    let minecraft_zip_archives = Arc::new(MinecraftZipArchives::new(
+    let minecraft_files = Arc::new(MinecraftFiles::new(
         &roots.shared_root,
-        MinecraftArchiveKind::Map,
+        MinecraftContentKind::Map,
     ));
 
     let minecraft_worlds = Arc::new(
@@ -130,10 +128,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let svr = init_http(
         minecraft_maps_service,
         minecraft_worlds_service,
-        minecraft_zip_archives,
-        Arc::new(MinecraftZipArchives::new(
+        minecraft_files,
+        Arc::new(MinecraftFiles::new(
             &roots.shared_root,
-            MinecraftArchiveKind::World,
+            MinecraftContentKind::World,
         )),
         minecraft_servers_status_checker,
         discord_roles_service,
