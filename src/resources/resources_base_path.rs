@@ -4,19 +4,19 @@ use super::error::ResourcesError;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResourcesBasePath {
     /// Minecraft map ZIP archives shared from the Discord server.
-    MapArchives,
+    MinecraftMapArchives,
     /// Minecraft server world ZIP archives.
-    WorldArchives,
+    MinecraftWorldArchives,
 
     /// Minecraft map and world preview images.
-    MapPreviews,
-    WorldPreviews,
+    MinecraftMapPreviews,
+    MinecraftWorldPreviews,
 
     /// Minecraft map YAML holding map metadata.
-    MapMetadata,
+    MinecraftMapMetadata,
 
     /// Minecraft world YAML metadata.
-    WorldMetadata,
+    MinecraftWorldMetadata,
     /// Example Minecraft world YAML.
     ExampleWorldMetadata,
 
@@ -27,12 +27,12 @@ pub enum ResourcesBasePath {
 impl ResourcesBasePath {
     /// Every directory that must exist on disk (for empty forks).
     pub const ALL: [ResourcesBasePath; 8] = [
-        ResourcesBasePath::MapArchives,
-        ResourcesBasePath::WorldArchives,
-        ResourcesBasePath::MapPreviews,
-        ResourcesBasePath::WorldPreviews,
-        ResourcesBasePath::MapMetadata,
-        ResourcesBasePath::WorldMetadata,
+        ResourcesBasePath::MinecraftMapArchives,
+        ResourcesBasePath::MinecraftWorldArchives,
+        ResourcesBasePath::MinecraftMapPreviews,
+        ResourcesBasePath::MinecraftWorldPreviews,
+        ResourcesBasePath::MinecraftMapMetadata,
+        ResourcesBasePath::MinecraftWorldMetadata,
         ResourcesBasePath::ExampleWorldMetadata,
         ResourcesBasePath::ExampleMapMetadata,
     ];
@@ -40,12 +40,12 @@ impl ResourcesBasePath {
     /// The destination directory, always ending with `'/'`.
     pub fn base_path(self) -> &'static str {
         match self {
-            Self::MapArchives => "minecraft_maps_zips/",
-            Self::WorldArchives => "minecraft_worlds_zips/",
-            Self::MapPreviews => "minecraft_maps_previews/",
-            Self::WorldPreviews => "minecraft_worlds_previews/",
-            Self::MapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
-            Self::WorldMetadata | Self::ExampleWorldMetadata => "minecraft_worlds/",
+            Self::MinecraftMapArchives => "minecraft_maps_zips/",
+            Self::MinecraftWorldArchives => "minecraft_worlds_zips/",
+            Self::MinecraftMapPreviews => "minecraft_maps_previews/",
+            Self::MinecraftWorldPreviews => "minecraft_worlds_previews/",
+            Self::MinecraftMapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
+            Self::MinecraftWorldMetadata | Self::ExampleWorldMetadata => "minecraft_worlds/",
         }
     }
 
@@ -71,7 +71,7 @@ mod tests {
     fn resolve_rejects_traversal() {
         for name in ["..", "../x", "a/b", "a\\b", "a%2e%2e"] {
             assert_eq!(
-                ResourcesBasePath::MapMetadata.resolve(name),
+                ResourcesBasePath::MinecraftMapMetadata.resolve(name),
                 Err(ResourcesError::InvalidResourceName),
                 "name {name:?} should be rejected"
             );

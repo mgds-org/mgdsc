@@ -64,7 +64,7 @@ impl MinecraftMaps {
             return Ok(None);
         }
         let Ok(relative) =
-            ResourcesBasePath::MapMetadata.resolve(&format!("{slug}{YAML_EXTENSION}"))
+            ResourcesBasePath::MinecraftMapMetadata.resolve(&format!("{slug}{YAML_EXTENSION}"))
         else {
             return Ok(None);
         };
@@ -115,7 +115,7 @@ impl MinecraftMaps {
     /// A missing or unreadable directory yields an empty list: a map store
     /// without content is valid.
     fn scan_slugs(root: &Path) -> Vec<String> {
-        let Ok(root) = checked_child(root, Path::new(ResourcesBasePath::MapMetadata.base_path()))
+        let Ok(root) = checked_child(root, Path::new(ResourcesBasePath::MinecraftMapMetadata.base_path()))
         else {
             return Vec::new();
         };
