@@ -22,7 +22,7 @@ pub struct Instruction {
     /// Instruction create date.
     create_date: NaiveDate,
     /// Instruction tags.
-    tags: Vec<String>
+    tags: Vec<String>,
 }
 
 impl Instruction {
@@ -70,5 +70,4 @@ impl Instruction {
     pub fn tags(&self) -> &[String] {
         &self.tags
     }
-
 }

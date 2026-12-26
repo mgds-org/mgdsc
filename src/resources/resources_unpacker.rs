@@ -38,7 +38,9 @@ impl ResourceRoots {
 
     fn root_for(&self, directory: ResourcesBasePath) -> &Path {
         match directory {
-            ResourcesBasePath::MinecraftMapMetadata | ResourcesBasePath::MinecraftWorldMetadata => &self.content_root,
+            ResourcesBasePath::MinecraftMapMetadata | ResourcesBasePath::MinecraftWorldMetadata => {
+                &self.content_root
+            }
             ResourcesBasePath::MinecraftMapArchives
             | ResourcesBasePath::MinecraftWorldArchives
             | ResourcesBasePath::MinecraftMapPreviews
