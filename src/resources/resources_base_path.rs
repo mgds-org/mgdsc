@@ -20,13 +20,20 @@ pub enum ResourcesBasePath {
     /// Example Minecraft world YAML.
     ExampleWorldMetadata,
 
+    /// Instruction YAML metadata.
+    InstructionsMetadata,
+    /// Instruction Markdown bodies.
+    InstructionsMarkdown,
+    /// Example instruction YAML.
+    ExampleInstructionMetadata,
+
     /// Example Minecraft map YAML, unpacked into the examples root.
     ExampleMapMetadata,
 }
 
 impl ResourcesBasePath {
     /// Every directory that must exist on disk (for empty forks).
-    pub const ALL: [ResourcesBasePath; 8] = [
+    pub const ALL: [ResourcesBasePath; 11] = [
         ResourcesBasePath::MinecraftMapArchives,
         ResourcesBasePath::MinecraftWorldArchives,
         ResourcesBasePath::MinecraftMapPreviews,
@@ -34,6 +41,9 @@ impl ResourcesBasePath {
         ResourcesBasePath::MinecraftMapMetadata,
         ResourcesBasePath::MinecraftWorldMetadata,
         ResourcesBasePath::ExampleWorldMetadata,
+        ResourcesBasePath::InstructionsMetadata,
+        ResourcesBasePath::InstructionsMarkdown,
+        ResourcesBasePath::ExampleInstructionMetadata,
         ResourcesBasePath::ExampleMapMetadata,
     ];
 
@@ -46,6 +56,8 @@ impl ResourcesBasePath {
             Self::MinecraftWorldPreviews => "minecraft_worlds_previews/",
             Self::MinecraftMapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
             Self::MinecraftWorldMetadata | Self::ExampleWorldMetadata => "minecraft_worlds/",
+            Self::InstructionsMetadata | Self::ExampleInstructionMetadata => "instructions/",
+            Self::InstructionsMarkdown => "instructions_markdown/",
         }
     }
 

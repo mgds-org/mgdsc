@@ -38,16 +38,17 @@ impl ResourceRoots {
 
     fn root_for(&self, directory: ResourcesBasePath) -> &Path {
         match directory {
-            ResourcesBasePath::MinecraftMapMetadata | ResourcesBasePath::MinecraftWorldMetadata => {
-                &self.content_root
-            }
+            ResourcesBasePath::MinecraftMapMetadata
+            | ResourcesBasePath::MinecraftWorldMetadata
+            | ResourcesBasePath::InstructionsMetadata
+            | ResourcesBasePath::InstructionsMarkdown => &self.content_root,
             ResourcesBasePath::MinecraftMapArchives
             | ResourcesBasePath::MinecraftWorldArchives
             | ResourcesBasePath::MinecraftMapPreviews
             | ResourcesBasePath::MinecraftWorldPreviews => &self.shared_root,
-            ResourcesBasePath::ExampleMapMetadata | ResourcesBasePath::ExampleWorldMetadata => {
-                &self.examples_root
-            }
+            ResourcesBasePath::ExampleMapMetadata
+            | ResourcesBasePath::ExampleWorldMetadata
+            | ResourcesBasePath::ExampleInstructionMetadata => &self.examples_root,
         }
     }
 
@@ -276,6 +277,9 @@ mod tests {
         assert!(unpacker.unpack(&roots).unwrap());
         assert!(roots.shared_root.join("minecraft_maps_previews").is_dir());
         assert!(roots.shared_root.join("minecraft_worlds_previews").is_dir());
+        assert!(roots.content_root.join("instructions").is_dir());
+        assert!(roots.content_root.join("instructions_markdown").is_dir());
+        assert!(roots.examples_root.join("instructions").is_dir());
 
         roots.examples_root = base.path().join("restored-examples");
         assert!(unpacker.unpack(&roots).unwrap());
