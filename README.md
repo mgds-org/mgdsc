@@ -361,7 +361,7 @@ createDate: 2026-01-01
 tags: ["example", "guide"]
 ```
 
-The `slug` must match the filename. The instructions store scans the directory for `*.yaml` files, keeps a sorted slug list and parses a file on demand. Instruction Markdown files live in `data/content/instructions_markdown/<slug>.md`. The bundled example is copied to `data/examples/instructions/instruction.example.yaml`.
+The `slug` must match the filename. The instructions store scans the directory for `*.yaml` files, keeps a sorted slug list and parses a file on demand. The slug list is rebuilt every 20 seconds by the index scheduler, so added or removed instruction files appear without a restart; instruction metadata and Markdown are read from disk on each request. Instruction Markdown files live in `data/content/instructions_markdown/<slug>.md`. The bundled example is copied to `data/examples/instructions/instruction.example.yaml`.
 
 At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, `data/examples/minecraft_worlds/minecraft_world.example.yaml` and `data/examples/instructions/instruction.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/examples/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied metadata, Markdown files and archives.
 

@@ -128,6 +128,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ("minecraft_maps", minecraft_maps_service.clone()),
         ("minecraft_worlds", minecraft_worlds_service.clone()),
+        ("instructions", instructions_service.clone()),
     ];
     if let Some(service) = &discord_roles_service {
         services_to_rebuild.push(("discord_roles", service.clone()));
