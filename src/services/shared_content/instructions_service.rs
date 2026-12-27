@@ -4,6 +4,9 @@ use std::sync::Arc;
 use crate::domain::http::api_v0_shared_instructions_markdown_res::ApiV0SharedInstructionsMarkdownRes;
 use crate::domain::http::api_v0_shared_instructions_yaml_res::ApiV0SharedInstructionsYamlRes;
 use crate::domain::shared_content::instructions::Instructions;
+use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
+
+const REFRESH_SECONDS: u64 = 20;
 
 type PublicInstruction = ApiV0SharedInstructionsYamlRes;
 type PublicMarkdown = ApiV0SharedInstructionsMarkdownRes;
@@ -39,6 +42,20 @@ impl InstructionsService {
         self.instructions
             .get_markdown_by_slug(slug)
             .map(|markdown| markdown.map(|value| Arc::new(PublicMarkdown { markdown: value })))
+    }
+}
+
+impl IndexRebuildable for InstructionsService {
+    fn rebuild_index(&self) -> RebuildFuture<'_> {
+        let service = self.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || service.instructions.rebuild_slug_list()).await?;
+            Ok(())
+        })
+    }
+
+    fn rebuild_index_duration_in_seconds(&self) -> u64 {
+        REFRESH_SECONDS
     }
 }
 
@@ -192,5 +209,20 @@ tags:
 
         let error = service(dir.path()).get_instruction("broken").unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn rebuild_index_refreshes_instruction_list() {
+        use crate::scheduler::rebuild_index::rebuild_index_scheduler::IndexRebuildable;
+
+        let dir = TempDir::new();
+        let service = service(dir.path());
+        assert!(service.get_instructions_list().is_empty());
+
+        write_instruction(dir.path(), "late", "Late");
+        service.rebuild_index().await.unwrap();
+
+        assert_eq!(*service.get_instructions_list(), ["late"]);
+        assert_eq!(service.rebuild_index_duration_in_seconds(), 20);
     }
 }
