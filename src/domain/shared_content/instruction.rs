@@ -1,13 +1,12 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-/// Metadata of a single Minecraft map stored on disk.
+/// Metadata of a single shared instruction stored on disk.
 ///
 /// The structure mirrors the YAML file layout (`camelCase` keys), so it is used
-/// both as the deserialization target for `data/content/minecraft_maps/*.yaml`
+/// both as the deserialization target for `data/content/instructions/*.yaml`
 /// and as the internal domain object. The public HTTP representation lives in
-/// [`crate::domain::http::api_v0_shared_minecraft_maps_yaml_res`] and
-/// deliberately omits the `published` flag.
+/// [`crate::domain::http::api_v0_shared_instructions_yaml_res`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Instruction {
@@ -26,7 +25,7 @@ pub struct Instruction {
 }
 
 impl Instruction {
-    /// Creates a map from its stored metadata.
+    /// Creates an instruction from its stored metadata.
     #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     pub fn new(

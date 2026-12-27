@@ -1,0 +1,24 @@
+# Example instruction metadata file.
+# Copy this file to data/content/instructions/<slug>.yaml and adjust the values.
+
+# Value used in the instruction URL. Must be unique and match the filename.
+slug: "example-instruction"
+
+# Instruction name displayed on the page.
+name: "Example Instruction"
+
+# Instruction authors.
+authors:
+  - "Author One"
+  - "Author Two"
+
+# Short instruction description.
+description: "A short description of the instruction."
+
+# Date when the instruction was created (ISO-8601, yyyy-MM-dd).
+createDate: 2026-01-01
+
+# Tags used to group and search instructions.
+tags:
+  - "example"
+  - "guide"

@@ -109,6 +109,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ),
     );
 
+    let instructions = Arc::new(
+        crate::domain::shared_content::instructions::Instructions::new(&roots.content_root),
+    );
+    let instructions_service = Arc::new(
+        crate::services::shared_content::instructions_service::InstructionsService::new(
+            instructions,
+        ),
+    );
+
     // init schedules.
 
     // init rebuild_index service.
@@ -128,6 +137,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let svr = init_http(
         minecraft_maps_service,
         minecraft_worlds_service,
+        instructions_service,
         minecraft_files,
         Arc::new(MinecraftFiles::new(
             &roots.shared_root,

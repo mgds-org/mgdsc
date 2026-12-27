@@ -146,12 +146,28 @@ impl ResourcesUnpacker {
                 },
             )?
         };
+        let relative =
+            ResourcesBasePath::ExampleInstructionMetadata.resolve("instruction.example.yaml")?;
+        let target = checked_child(&roots.examples_root, Path::new(&relative))?;
+        let instruction_installed = if target.is_file() {
+            false
+        } else {
+            install_file(
+                target.parent().expect("example has a parent directory"),
+                &target,
+                |file| {
+                    file.write_all(include_bytes!(
+                        "../resources_data/examples/instructions/instruction.example.yaml"
+                    ))
+                },
+            )?
+        };
         if !current {
             let marker = checked_child(&roots.examples_root, Path::new(MARKER_FILE))?;
             fs::write(marker, format!("{}\n", self.version))?;
         }
 
-        Ok(installed || world_installed || !current)
+        Ok(installed || world_installed || instruction_installed || !current)
     }
 }
 
@@ -292,6 +308,15 @@ mod tests {
             .unwrap(),
             include_bytes!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml")
         );
+        assert_eq!(
+            std::fs::read(
+                roots
+                    .examples_root
+                    .join("instructions/instruction.example.yaml")
+            )
+            .unwrap(),
+            include_bytes!("../resources_data/examples/instructions/instruction.example.yaml")
+        );
         assert!(!unpacker.unpack(&roots).unwrap());
     }
 
@@ -331,6 +356,10 @@ mod tests {
         assert_eq!(
             std::fs::read(&example).unwrap(),
             include_bytes!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml")
+        );
+        assert_eq!(
+            std::fs::read(base.join("examples/instructions/instruction.example.yaml")).unwrap(),
+            include_bytes!("../resources_data/examples/instructions/instruction.example.yaml")
         );
         assert!(roots.content_root.join("minecraft_maps").is_dir());
         assert_eq!(
