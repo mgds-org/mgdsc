@@ -64,7 +64,7 @@ impl MinecraftWorlds {
             return Ok(None);
         }
         let Ok(relative) =
-            ResourcesBasePath::WorldMetadata.resolve(&format!("{slug}{YAML_EXTENSION}"))
+            ResourcesBasePath::MinecraftWorldMetadata.resolve(&format!("{slug}{YAML_EXTENSION}"))
         else {
             return Ok(None);
         };
@@ -117,7 +117,7 @@ impl MinecraftWorlds {
     fn scan_slugs(root: &Path) -> Vec<String> {
         let Ok(root) = checked_child(
             root,
-            Path::new(ResourcesBasePath::WorldMetadata.base_path()),
+            Path::new(ResourcesBasePath::MinecraftWorldMetadata.base_path()),
         ) else {
             return Vec::new();
         };

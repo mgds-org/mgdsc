@@ -2,7 +2,7 @@
 
 Maxim Games Discord Server Core. The Rust core server of the Maxim Games Discord Server (mgds) ecosystem: it holds all information about the community (Minecraft servers, maps, mods) and serves it through an HTTP API. It does nothing else. Everything that shows this information, such as the website or a Discord bot, is a client of this API.
 
-The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). The binary embeds a Minecraft map metadata example with Rust’s `include_bytes!` and restores it at startup whenever it is missing.
+The server is built with [axum](https://github.com/tokio-rs/axum) and [tokio](https://tokio.rs/). The binary embeds the bundled metadata examples (maps, worlds and instructions) with Rust’s `include_bytes!` and restores them at startup whenever they are missing.
 
 ## Role in the mgds ecosystem
 
@@ -163,6 +163,9 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/yaml` | Public metadata of a published world |
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/preview` | WebP preview for a published world |
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/zip` | `X-Accel-Redirect` response for a published world archive |
+| `GET` | `/api/v0/shared/instructions/list` | Slugs of all instructions |
+| `GET` | `/api/v0/shared/instructions/{slug}/yaml` | Public metadata of an instruction |
+| `GET` | `/api/v0/shared/instructions/{slug}/markdown` | Markdown body of an instruction |
 | `GET` | `/api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
 | `GET` | `/api/v0/status/minecraft/servers/list` | Object containing the slugs of all configured Minecraft servers |
 | `GET` | `/api/v0/status/minecraft/servers/{slug}` | Status object for one configured server |
@@ -240,6 +243,41 @@ Returns `404 not_found` for an unknown or unpublished slug.
 
 **`GET /api/v0/shared/minecraft/worlds/{slug}/zip`** — returns `200` with `X-Accel-Redirect: /_internal/minecraft-world-archives/<filename>`, `Content-Disposition: attachment; filename="<slug>.zip"`, and `{"status":"ok"}`, mirroring the map ZIP endpoint. The world must be published and have a matching ZIP; otherwise `404 not_found`.
 
+### Instructions
+
+Every valid YAML file in `instructions/` is exposed; instructions do not have a `published` flag yet.
+
+**`GET /api/v0/shared/instructions/list`** — JSON array of all instruction slugs, sorted alphabetically:
+
+```json
+["alpha", "example-instruction"]
+```
+
+**`GET /api/v0/shared/instructions/{slug}/yaml`** — public metadata of an instruction. Keys are `snake_case`:
+
+```json
+{
+  "slug": "example-instruction",
+  "name": "Example Instruction",
+  "authors": ["Author One", "Author Two"],
+  "description": "A short description of the instruction.",
+  "create_date": "2026-01-01",
+  "tags": ["example", "guide"]
+}
+```
+
+Returns `404 not_found` for an unknown slug and `500 internal_error` if the metadata file cannot be parsed or its `slug` does not match the filename.
+
+**`GET /api/v0/shared/instructions/{slug}/markdown`** — Markdown body of an instruction, stored at `instructions_markdown/<slug>.md`:
+
+```json
+{
+  "markdown": "# Example\n\nSteps."
+}
+```
+
+The instruction metadata YAML must exist and be valid, and the Markdown file must be present and valid UTF-8; otherwise the endpoint returns `404 not_found` or `500 internal_error`.
+
 ### Minecraft server statuses
 
 Configured servers come from `minecraft_servers_status_checker.minecraftServerToCheck`. The checker refreshes statuses every `checkDurationInSeconds`; before the first check every server reports `unknown`.
@@ -308,11 +346,24 @@ All runtime files live in `data/`:
 
 | Directory | Purpose |
 | --- | --- |
-| `data/content/` | Operator-owned content, including Minecraft map metadata |
+| `data/content/` | Operator-owned content, including Minecraft map, world and instruction metadata and instruction Markdown files |
 | `data/shared/` | Operator-owned downloadable archives (for example, map zips) |
-| `data/examples/` | Bundled Minecraft map metadata example and the resource unpacking version marker |
+| `data/examples/` | Bundled metadata examples and the resource unpacking version marker |
 
-At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/examples/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied map metadata and archives.
+Instruction metadata lives in `data/content/instructions/<slug>.yaml`. Each file uses `camelCase` keys:
+
+```yaml
+slug: "example-instruction"
+name: "Example Instruction"
+authors: ["Author One", "Author Two"]
+description: "A short description of the instruction."
+createDate: 2026-01-01
+tags: ["example", "guide"]
+```
+
+The `slug` must match the filename. The instructions store scans the directory for `*.yaml` files, keeps a sorted slug list and parses a file on demand. Instruction Markdown files live in `data/content/instructions_markdown/<slug>.md`. The bundled example is copied to `data/examples/instructions/instruction.example.yaml`.
+
+At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, `data/examples/minecraft_worlds/minecraft_world.example.yaml` and `data/examples/instructions/instruction.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/examples/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied metadata, Markdown files and archives.
 
 Configured resource roots may point to physical directories through symbolic links. The three physical roots must be distinct and must not contain one another. Resource paths below those roots must use ordinary directories and files. Keep root and directory paths stable while the server and reverse proxy are using them.
 

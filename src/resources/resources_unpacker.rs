@@ -38,14 +38,17 @@ impl ResourceRoots {
 
     fn root_for(&self, directory: ResourcesBasePath) -> &Path {
         match directory {
-            ResourcesBasePath::MapMetadata | ResourcesBasePath::WorldMetadata => &self.content_root,
-            ResourcesBasePath::MapArchives
-            | ResourcesBasePath::WorldArchives
-            | ResourcesBasePath::MapPreviews
-            | ResourcesBasePath::WorldPreviews => &self.shared_root,
-            ResourcesBasePath::ExampleMapMetadata | ResourcesBasePath::ExampleWorldMetadata => {
-                &self.examples_root
-            }
+            ResourcesBasePath::MinecraftMapMetadata
+            | ResourcesBasePath::MinecraftWorldMetadata
+            | ResourcesBasePath::InstructionsMetadata
+            | ResourcesBasePath::InstructionsMarkdown => &self.content_root,
+            ResourcesBasePath::MinecraftMapArchives
+            | ResourcesBasePath::MinecraftWorldArchives
+            | ResourcesBasePath::MinecraftMapPreviews
+            | ResourcesBasePath::MinecraftWorldPreviews => &self.shared_root,
+            ResourcesBasePath::ExampleMapMetadata
+            | ResourcesBasePath::ExampleWorldMetadata
+            | ResourcesBasePath::ExampleInstructionMetadata => &self.examples_root,
         }
     }
 
@@ -143,12 +146,28 @@ impl ResourcesUnpacker {
                 },
             )?
         };
+        let relative =
+            ResourcesBasePath::ExampleInstructionMetadata.resolve("instruction.example.yaml")?;
+        let target = checked_child(&roots.examples_root, Path::new(&relative))?;
+        let instruction_installed = if target.is_file() {
+            false
+        } else {
+            install_file(
+                target.parent().expect("example has a parent directory"),
+                &target,
+                |file| {
+                    file.write_all(include_bytes!(
+                        "../resources_data/examples/instructions/instruction.example.yaml"
+                    ))
+                },
+            )?
+        };
         if !current {
             let marker = checked_child(&roots.examples_root, Path::new(MARKER_FILE))?;
             fs::write(marker, format!("{}\n", self.version))?;
         }
 
-        Ok(installed || world_installed || !current)
+        Ok(installed || world_installed || instruction_installed || !current)
     }
 }
 
@@ -274,6 +293,9 @@ mod tests {
         assert!(unpacker.unpack(&roots).unwrap());
         assert!(roots.shared_root.join("minecraft_maps_previews").is_dir());
         assert!(roots.shared_root.join("minecraft_worlds_previews").is_dir());
+        assert!(roots.content_root.join("instructions").is_dir());
+        assert!(roots.content_root.join("instructions_markdown").is_dir());
+        assert!(roots.examples_root.join("instructions").is_dir());
 
         roots.examples_root = base.path().join("restored-examples");
         assert!(unpacker.unpack(&roots).unwrap());
@@ -285,6 +307,15 @@ mod tests {
             )
             .unwrap(),
             include_bytes!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml")
+        );
+        assert_eq!(
+            std::fs::read(
+                roots
+                    .examples_root
+                    .join("instructions/instruction.example.yaml")
+            )
+            .unwrap(),
+            include_bytes!("../resources_data/examples/instructions/instruction.example.yaml")
         );
         assert!(!unpacker.unpack(&roots).unwrap());
     }
@@ -325,6 +356,10 @@ mod tests {
         assert_eq!(
             std::fs::read(&example).unwrap(),
             include_bytes!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml")
+        );
+        assert_eq!(
+            std::fs::read(base.join("examples/instructions/instruction.example.yaml")).unwrap(),
+            include_bytes!("../resources_data/examples/instructions/instruction.example.yaml")
         );
         assert!(roots.content_root.join("minecraft_maps").is_dir());
         assert_eq!(

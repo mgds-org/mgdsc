@@ -12,6 +12,7 @@ use std::path::Path;
 
 pub mod api_v0_discord_roles;
 pub mod api_v0_health;
+pub mod api_v0_shared_instructions;
 pub mod api_v0_shared_minecraft_maps;
 pub mod api_v0_shared_minecraft_worlds;
 pub mod api_v0_status;

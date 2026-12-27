@@ -10,7 +10,7 @@ use axum::{
 use tower_http::catch_panic::CatchPanicLayer;
 
 use crate::http::handles::{
-    api_v0_discord_roles, api_v0_health, api_v0_shared_minecraft_maps,
+    api_v0_discord_roles, api_v0_health, api_v0_shared_instructions, api_v0_shared_minecraft_maps,
     api_v0_shared_minecraft_worlds, api_v0_status_minecraft_servers, api_v0_version,
 };
 use crate::http::{error::ApiError, handles::api_v0_status};
@@ -18,6 +18,7 @@ use crate::services::discord_roles::discord_roles_service::{
     DiscordRolesService, DiscordRolesServiceInfoProvider,
 };
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
+use crate::services::shared_content::instructions_service::InstructionsService;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::{
     domain::shared_content::minecraft_files::MinecraftFiles,
@@ -30,6 +31,7 @@ pub fn init_http(
     minecraft_worlds_service: Arc<
         crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService,
     >,
+    instructions_service: Arc<InstructionsService>,
     minecraft_map_archives: Arc<MinecraftFiles>,
     minecraft_world_archives: Arc<MinecraftFiles>,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
@@ -91,6 +93,21 @@ pub fn init_http(
                 ),
         );
 
+    let instructions_router = Router::new()
+        .route(
+            "/api/v0/shared/instructions/list",
+            get(api_v0_shared_instructions::api_v0_shared_instructions_list),
+        )
+        .route(
+            "/api/v0/shared/instructions/{slug}/yaml",
+            get(api_v0_shared_instructions::api_v0_shared_instructions_yaml),
+        )
+        .route(
+            "/api/v0/shared/instructions/{slug}/markdown",
+            get(api_v0_shared_instructions::api_v0_shared_instructions_markdown),
+        )
+        .with_state(instructions_service);
+
     let minecraft_status_router = Router::new()
         .route(
             "/api/v0/status/minecraft/servers",
@@ -109,6 +126,7 @@ pub fn init_http(
     let mut router = utils_router
         .merge(maps_router)
         .merge(worlds_router)
+        .merge(instructions_router)
         .merge(minecraft_status_router);
 
     if let Some(service) = discord_roles_service {
@@ -189,7 +207,7 @@ mod tests {
     };
     use tower::ServiceExt;
 
-    use super::{DiscordRolesService, MinecraftMapsService, init_http};
+    use super::{DiscordRolesService, InstructionsService, MinecraftMapsService, init_http};
     use crate::{
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
         domain::shared_content::{
@@ -213,6 +231,7 @@ mod tests {
             Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
                 content,
             )))),
+            content,
             shared,
         )
     }
@@ -220,6 +239,7 @@ mod tests {
     fn router_with_catalog(
         discord_roles: Option<Arc<DiscordRolesService>>,
         catalog: Arc<MinecraftMapsService>,
+        content: &Path,
         shared: &Path,
     ) -> Router {
         let checker = Arc::new(MinecraftServerStatusChecker::new(
@@ -241,6 +261,9 @@ mod tests {
                     Arc::new(crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(shared)),
                 ),
             ),
+            Arc::new(InstructionsService::new(Arc::new(
+                crate::domain::shared_content::instructions::Instructions::new(content),
+            ))),
             Arc::new(MinecraftFiles::new(shared, MinecraftContentKind::Map)),
             Arc::new(MinecraftFiles::new(shared, MinecraftContentKind::World)),
             checker,
@@ -424,6 +447,114 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn instruction_routes_return_public_metadata_and_reject_invalid_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("instructions")).unwrap();
+        let example =
+            include_str!("../resources_data/examples/instructions/instruction.example.yaml");
+        fs::write(root.join("instructions/example-instruction.yaml"), example).unwrap();
+        fs::write(
+            root.join("instructions/alpha.yaml"),
+            example.replace("example-instruction", "alpha"),
+        )
+        .unwrap();
+        fs::write(root.join("instructions/broken.yaml"), "slug: [").unwrap();
+        fs::create_dir_all(root.join("instructions_markdown")).unwrap();
+        fs::write(
+            root.join("instructions_markdown/example-instruction.md"),
+            "# Example\n\nSteps.",
+        )
+        .unwrap();
+        fs::write(root.join("instructions_markdown/broken.md"), "# Broken").unwrap();
+        let app = router_with_maps(None, root, root);
+
+        let (status, _, list) =
+            request(app.clone(), "/api/v0/shared/instructions/list", "GET").await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            list,
+            serde_json::json!(["alpha", "broken", "example-instruction"])
+        );
+
+        let (status, _, metadata) = request(
+            app.clone(),
+            "/api/v0/shared/instructions/example-instruction/yaml",
+            "GET",
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(metadata["slug"], "example-instruction");
+        assert_eq!(metadata["name"], "Example Instruction");
+        assert_eq!(
+            metadata["authors"],
+            serde_json::json!(["Author One", "Author Two"])
+        );
+        assert_eq!(
+            metadata["description"],
+            "A short description of the instruction."
+        );
+        assert_eq!(metadata["create_date"], "2026-01-01");
+        assert_eq!(metadata["tags"], serde_json::json!(["example", "guide"]));
+
+        assert_eq!(
+            request(
+                app.clone(),
+                "/api/v0/shared/instructions/example-instruction/markdown",
+                "GET"
+            )
+            .await,
+            (
+                200,
+                "application/json".to_owned(),
+                serde_json::json!({ "markdown": "# Example\n\nSteps." })
+            )
+        );
+        for path in [
+            "/api/v0/shared/instructions/alpha/markdown",
+            "/api/v0/shared/instructions/unknown/markdown",
+        ] {
+            assert_eq!(request(app.clone(), path, "GET").await.0, 404);
+        }
+        assert_eq!(
+            request(
+                app.clone(),
+                "/api/v0/shared/instructions/broken/markdown",
+                "GET"
+            )
+            .await
+            .0,
+            500
+        );
+        assert_eq!(
+            request(
+                app.clone(),
+                "/api/v0/shared/instructions/unknown/yaml",
+                "GET"
+            )
+            .await
+            .0,
+            404
+        );
+        assert_eq!(
+            request(
+                app.clone(),
+                "/api/v0/shared/instructions/broken/yaml",
+                "GET"
+            )
+            .await
+            .0,
+            500
+        );
+        assert_eq!(
+            request(app, "/api/v0/shared/instructions/list", "POST")
+                .await
+                .0,
+            405
+        );
+    }
+
+    #[tokio::test]
     async fn map_routes_refresh_together_without_restart() {
         use crate::scheduler::rebuild_index::rebuild_index_scheduler::IndexRebuildable;
 
@@ -444,7 +575,7 @@ mod tests {
         let catalog = Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
             &root,
         ))));
-        let router = router_with_catalog(None, catalog.clone(), &root);
+        let router = router_with_catalog(None, catalog.clone(), &root, &root);
         let list = "/api/v0/shared/minecraft/maps/list";
         let metadata = "/api/v0/shared/minecraft/maps/example-map/yaml";
         let zip = "/api/v0/shared/minecraft/maps/example-map/zip";

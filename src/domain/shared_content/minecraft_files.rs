@@ -52,10 +52,10 @@ impl MinecraftFiles {
         }
 
         let directory = match (self.kind, preview) {
-            (MinecraftContentKind::Map, false) => ResourcesBasePath::MapArchives,
-            (MinecraftContentKind::World, false) => ResourcesBasePath::WorldArchives,
-            (MinecraftContentKind::Map, true) => ResourcesBasePath::MapPreviews,
-            (MinecraftContentKind::World, true) => ResourcesBasePath::WorldPreviews,
+            (MinecraftContentKind::Map, false) => ResourcesBasePath::MinecraftMapArchives,
+            (MinecraftContentKind::World, false) => ResourcesBasePath::MinecraftWorldArchives,
+            (MinecraftContentKind::Map, true) => ResourcesBasePath::MinecraftMapPreviews,
+            (MinecraftContentKind::World, true) => ResourcesBasePath::MinecraftWorldPreviews,
         };
         let extension = if preview { ".webp" } else { ZIP_EXTENSION };
         let relative = directory.resolve(&format!("{slug}{extension}")).ok()?;
