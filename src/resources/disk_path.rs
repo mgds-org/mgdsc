@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 /// directories have not been created yet.
 pub(crate) fn physical_root(path: &Path) -> io::Result<PathBuf> {
     match fs::canonicalize(path) {
+        // use canonicalize for get absolute path.
         Ok(path) => Ok(path),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             if fs::symlink_metadata(path).is_ok() {

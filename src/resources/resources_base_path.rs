@@ -32,7 +32,7 @@ pub enum ResourcesBasePath {
 }
 
 impl ResourcesBasePath {
-    /// Every directory that must exist on disk (for empty forks).
+    /// Directories created if missing, including for empty forks.
     pub const ALL: [ResourcesBasePath; 11] = [
         ResourcesBasePath::MinecraftMapArchives,
         ResourcesBasePath::MinecraftWorldArchives,
