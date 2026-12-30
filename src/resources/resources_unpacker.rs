@@ -9,7 +9,7 @@ use super::resources_base_path::ResourcesBasePath;
 /// Marker file, relative to the examples root, recording the unpacked version.
 pub const MARKER_FILE: &str = ".unpacked";
 
-/// The three independent roots resources are split into, one per
+/// The four independent roots resources are split into, one per
 /// [`ResourcesBasePath`].
 #[derive(Clone, Debug)]
 pub struct ResourceRoots {
@@ -20,7 +20,11 @@ pub struct ResourceRoots {
     pub shared_root: PathBuf,
     /// Example files copied out for the operator, never served over HTTP.
     pub examples_root: PathBuf,
+<<<<<<< HEAD
     /// Uploaded resources awaiting validation.
+=======
+    /// Uploaded files awaiting moderation.
+>>>>>>> d1f408d (fix: fix cargo clippy)
     pub quarantine_root: PathBuf,
 }
 
@@ -306,6 +310,7 @@ mod tests {
         let mut roots = roots(base.path().to_owned());
         let unpacker = ResourcesUnpacker::new("version");
         assert!(unpacker.unpack(&roots).unwrap());
+        assert!(roots.quarantine_root.is_dir());
         assert!(roots.shared_root.join("minecraft_maps_previews").is_dir());
         assert!(roots.shared_root.join("minecraft_worlds_previews").is_dir());
         assert!(roots.content_root.join("instructions").is_dir());

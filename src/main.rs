@@ -59,6 +59,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         &config.resources.content_base_path,
         &config.resources.shared_base_path,
         &config.resources.examples_base_path,
+        &config.resources.quarantine_base_path,
     );
 
     unpack_resources(&roots)?;
