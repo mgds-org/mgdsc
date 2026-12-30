@@ -9,7 +9,7 @@ use super::resources_base_path::ResourcesBasePath;
 /// Marker file, relative to the examples root, recording the unpacked version.
 pub const MARKER_FILE: &str = ".unpacked";
 
-/// The three independent roots resources are split into, one per
+/// The four independent roots resources are split into, one per
 /// [`ResourcesBasePath`].
 #[derive(Clone, Debug)]
 pub struct ResourceRoots {
@@ -20,6 +20,9 @@ pub struct ResourceRoots {
     pub shared_root: PathBuf,
     /// Example files copied out for the operator, never served over HTTP.
     pub examples_root: PathBuf,
+
+    /// Uploaded files awaiting moderation.
+    pub quarantine_root: PathBuf,
 }
 
 impl ResourceRoots {
@@ -28,24 +31,31 @@ impl ResourceRoots {
         content_root: impl AsRef<Path>,
         shared_root: impl AsRef<Path>,
         examples_root: impl AsRef<Path>,
+        quarantine_root: impl AsRef<Path>,
     ) -> Self {
         Self {
             content_root: absolute_normalize(content_root.as_ref()),
             shared_root: absolute_normalize(shared_root.as_ref()),
             examples_root: absolute_normalize(examples_root.as_ref()),
+            quarantine_root: absolute_normalize(quarantine_root.as_ref()),
         }
     }
 
     fn root_for(&self, directory: ResourcesBasePath) -> &Path {
         match directory {
+            // content root sub folders
             ResourcesBasePath::MinecraftMapMetadata
             | ResourcesBasePath::MinecraftWorldMetadata
             | ResourcesBasePath::InstructionsMetadata
             | ResourcesBasePath::InstructionsMarkdown => &self.content_root,
+
+            // shared root sub folders
             ResourcesBasePath::MinecraftMapArchives
             | ResourcesBasePath::MinecraftWorldArchives
             | ResourcesBasePath::MinecraftMapPreviews
             | ResourcesBasePath::MinecraftWorldPreviews => &self.shared_root,
+
+            // examples root sub folders
             ResourcesBasePath::ExampleMapMetadata
             | ResourcesBasePath::ExampleWorldMetadata
             | ResourcesBasePath::ExampleInstructionMetadata => &self.examples_root,
@@ -59,11 +69,13 @@ impl ResourceRoots {
             content_root: physical_root(&self.content_root)?,
             shared_root: physical_root(&self.shared_root)?,
             examples_root: physical_root(&self.examples_root)?,
+            quarantine_root: physical_root(&self.quarantine_root)?,
         };
         let roots = [
             &physical.content_root,
             &physical.shared_root,
             &physical.examples_root,
+            &physical.quarantine_root,
         ];
         for (index, first) in roots.iter().enumerate() {
             for second in roots.iter().skip(index + 1) {
@@ -104,10 +116,12 @@ impl ResourcesUnpacker {
         };
         let current = !unpacked_version.is_empty() && self.version == unpacked_version;
 
+        // create all dirs that need for runtime
         for root in [
             &roots.content_root,
             &roots.shared_root,
             &roots.examples_root,
+            &roots.quarantine_root,
         ] {
             fs::create_dir_all(root)?;
         }
@@ -211,6 +225,7 @@ mod tests {
             base.join("content"),
             base.join("shared"),
             base.join("examples"),
+            base.join("quarantine"),
         )
     }
 
@@ -221,6 +236,7 @@ mod tests {
             base.join("content"),
             base.join("content/shared"),
             base.join("examples"),
+            base.join("quarantine"),
         );
         assert_eq!(
             ResourcesUnpacker::new("v").unpack(&nested).unwrap_err(),
@@ -291,9 +307,11 @@ mod tests {
         let mut roots = roots(base.path().to_owned());
         let unpacker = ResourcesUnpacker::new("version");
         assert!(unpacker.unpack(&roots).unwrap());
+        assert!(roots.quarantine_root.is_dir());
         assert!(roots.shared_root.join("minecraft_maps_previews").is_dir());
         assert!(roots.shared_root.join("minecraft_worlds_previews").is_dir());
         assert!(roots.content_root.join("instructions").is_dir());
+        assert!(roots.quarantine_root.is_dir());
         assert!(roots.content_root.join("instructions_markdown").is_dir());
         assert!(roots.examples_root.join("instructions").is_dir());
 
@@ -318,6 +336,7 @@ mod tests {
             include_bytes!("../resources_data/examples/instructions/instruction.example.yaml")
         );
         assert!(!unpacker.unpack(&roots).unwrap());
+        assert!(roots.quarantine_root.is_dir());
     }
 
     #[test]

@@ -17,4 +17,12 @@ pub struct ConfigResources {
 
     /// Example files copied out for the operator, never served over HTTP.
     pub examples_base_path: String,
+
+    /// Directory for uploads awaiting validation.
+    #[serde(default = "default_quarantine_base_path")]
+    pub quarantine_base_path: String,
+}
+
+fn default_quarantine_base_path() -> String {
+    "data/quarantine/".to_owned()
 }
