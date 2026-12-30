@@ -20,11 +20,8 @@ pub struct ResourceRoots {
     pub shared_root: PathBuf,
     /// Example files copied out for the operator, never served over HTTP.
     pub examples_root: PathBuf,
-<<<<<<< HEAD
-    /// Uploaded resources awaiting validation.
-=======
+
     /// Uploaded files awaiting moderation.
->>>>>>> d1f408d (fix: fix cargo clippy)
     pub quarantine_root: PathBuf,
 }
 

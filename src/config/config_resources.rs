@@ -18,11 +18,7 @@ pub struct ConfigResources {
     /// Example files copied out for the operator, never served over HTTP.
     pub examples_base_path: String,
 
-<<<<<<< HEAD
     /// Directory for uploads awaiting validation.
-=======
-    /// Uploaded content that need to process moderate.
->>>>>>> d1f408d (fix: fix cargo clippy)
     #[serde(default = "default_quarantine_base_path")]
     pub quarantine_base_path: String,
 }
