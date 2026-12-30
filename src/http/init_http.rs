@@ -21,8 +21,9 @@ use crate::services::minecraft_servers_status_checker::minecraft_servers_status_
 use crate::services::shared_content::instructions_service::InstructionsService;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::{
-    domain::shared_content::minecraft_files::MinecraftFiles,
+    domain::shared_content::content_store::ContentStore,
     http::handles::api_v0_shared_minecraft_maps::ApiV0SharedMinecraftMapsFileHandlerState,
+    resources::resources_base_path::ResourcesBasePath,
 };
 
 /// Builds the HTTP router with the shared application state.
@@ -32,8 +33,7 @@ pub fn init_http(
         crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService,
     >,
     instructions_service: Arc<InstructionsService>,
-    minecraft_map_archives: Arc<MinecraftFiles>,
-    minecraft_world_archives: Arc<MinecraftFiles>,
+    shared_root: &std::path::Path,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
     discord_roles_service: Option<Arc<DiscordRolesService>>,
 ) -> Router {
@@ -62,7 +62,16 @@ pub fn init_http(
         )
         .with_state(ApiV0SharedMinecraftMapsFileHandlerState {
             minecraft_maps: minecraft_maps_service,
-            minecraft_files: minecraft_map_archives,
+            archives: Arc::new(ContentStore::new(
+                shared_root,
+                ResourcesBasePath::MinecraftMapArchives,
+                ".zip",
+            )),
+            previews: Arc::new(ContentStore::new(
+                shared_root,
+                ResourcesBasePath::MinecraftMapPreviews,
+                ".webp",
+            )),
         });
 
     let worlds_router = Router::new()
@@ -88,7 +97,16 @@ pub fn init_http(
                 .with_state(
                     api_v0_shared_minecraft_worlds::ApiV0SharedMinecraftWorldsFileHandlerState {
                         minecraft_worlds: minecraft_worlds_service,
-                        minecraft_files: minecraft_world_archives,
+                        archives: Arc::new(ContentStore::new(
+                            shared_root,
+                            ResourcesBasePath::MinecraftWorldArchives,
+                            ".zip",
+                        )),
+                        previews: Arc::new(ContentStore::new(
+                            shared_root,
+                            ResourcesBasePath::MinecraftWorldPreviews,
+                            ".webp",
+                        )),
                     },
                 ),
         );
@@ -207,12 +225,15 @@ mod tests {
     };
     use tower::ServiceExt;
 
-    use super::{DiscordRolesService, InstructionsService, MinecraftMapsService, init_http};
+    use super::{
+        DiscordRolesService, InstructionsService, MinecraftMapsService, ResourcesBasePath,
+        init_http,
+    };
     use crate::{
         config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
         domain::shared_content::{
-            minecraft_files::{MinecraftContentKind, MinecraftFiles},
-            minecraft_maps::MinecraftMaps,
+            content_store::ContentStore, instruction::Instruction, minecraft_map::MinecraftMap,
+            minecraft_world::MinecraftWorld,
         },
         services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
     };
@@ -228,8 +249,12 @@ mod tests {
     ) -> Router {
         router_with_catalog(
             discord_roles,
-            Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
+            Arc::new(MinecraftMapsService::new(Arc::new(ContentStore::<
+                MinecraftMap,
+            >::new(
                 content,
+                ResourcesBasePath::MinecraftMapMetadata,
+                ".yaml",
             )))),
             content,
             shared,
@@ -254,18 +279,27 @@ mod tests {
             },
         ));
 
+        use crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService;
+        let worlds = ContentStore::<MinecraftWorld>::new(
+            content,
+            ResourcesBasePath::MinecraftWorldMetadata,
+            ".yaml",
+        );
+        let instructions = ContentStore::<Instruction>::new(
+            content,
+            ResourcesBasePath::InstructionsMetadata,
+            ".yaml",
+        );
+        let markdown =
+            ContentStore::<String>::new(content, ResourcesBasePath::InstructionsMarkdown, ".md");
         init_http(
             catalog,
-            Arc::new(
-                crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService::new(
-                    Arc::new(crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(shared)),
-                ),
-            ),
-            Arc::new(InstructionsService::new(Arc::new(
-                crate::domain::shared_content::instructions::Instructions::new(content),
-            ))),
-            Arc::new(MinecraftFiles::new(shared, MinecraftContentKind::Map)),
-            Arc::new(MinecraftFiles::new(shared, MinecraftContentKind::World)),
+            Arc::new(MinecraftWorldsService::new(Arc::new(worlds))),
+            Arc::new(InstructionsService::new(
+                Arc::new(instructions),
+                Arc::new(markdown),
+            )),
+            shared,
             checker,
             discord_roles,
         )
@@ -572,8 +606,12 @@ mod tests {
         let path = root.join("minecraft_maps/example-map.yaml");
         let yaml =
             include_str!("../resources_data/examples/minecraft_maps/minecraft_map.example.yaml");
-        let catalog = Arc::new(MinecraftMapsService::new(Arc::new(MinecraftMaps::new(
+        let catalog = Arc::new(MinecraftMapsService::new(Arc::new(ContentStore::<
+            MinecraftMap,
+        >::new(
             &root,
+            ResourcesBasePath::MinecraftMapMetadata,
+            ".yaml",
         ))));
         let router = router_with_catalog(None, catalog.clone(), &root, &root);
         let list = "/api/v0/shared/minecraft/maps/list";

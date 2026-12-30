@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::domain::http::api_v0_shared_instructions_markdown_res::ApiV0SharedInstructionsMarkdownRes;
 use crate::domain::http::api_v0_shared_instructions_yaml_res::ApiV0SharedInstructionsYamlRes;
-use crate::domain::shared_content::instructions::Instructions;
+use crate::domain::shared_content::{content_store::ContentStore, instruction::Instruction};
 use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
 
 const REFRESH_SECONDS: u64 = 20;
@@ -13,16 +13,24 @@ type PublicMarkdown = ApiV0SharedInstructionsMarkdownRes;
 
 /// Application-facing access to instruction metadata.
 ///
-/// Kept as a thin boundary over [`Instructions`] so future filtering,
+/// Kept as a thin boundary over [`ContentStore<Instruction>`] so future filtering,
 /// validation or catalog caching can live here without changing HTTP handlers.
 #[derive(Clone)]
 pub struct InstructionsService {
-    instructions: Arc<Instructions>,
+    instructions: Arc<ContentStore<Instruction>>,
+    markdown: Arc<ContentStore<String>>,
 }
 
 impl InstructionsService {
-    pub fn new(instructions: Arc<Instructions>) -> Self {
-        Self { instructions }
+    pub fn new(
+        instructions: Arc<ContentStore<Instruction>>,
+        markdown: Arc<ContentStore<String>>,
+    ) -> Self {
+        instructions.rebuild_slug_list();
+        Self {
+            instructions,
+            markdown,
+        }
     }
 
     pub fn get_instructions_list(&self) -> Arc<Vec<String>> {
@@ -39,8 +47,8 @@ impl InstructionsService {
         if self.instructions.get_by_slug(slug)?.is_none() {
             return Ok(None);
         }
-        self.instructions
-            .get_markdown_by_slug(slug)
+        self.markdown
+            .get_by_slug(slug)
             .map(|markdown| markdown.map(|value| Arc::new(PublicMarkdown { markdown: value })))
     }
 }
@@ -62,7 +70,7 @@ impl IndexRebuildable for InstructionsService {
 #[cfg(test)]
 mod tests {
     use super::InstructionsService;
-    use crate::domain::shared_content::instructions::Instructions;
+    use crate::domain::shared_content::{content_store::ContentStore, instruction::Instruction};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -117,7 +125,18 @@ tags:
     }
 
     fn service(content_root: &Path) -> InstructionsService {
-        InstructionsService::new(Arc::new(Instructions::new(content_root)))
+        InstructionsService::new(
+            Arc::new(ContentStore::<Instruction>::new(
+                content_root,
+                crate::resources::resources_base_path::ResourcesBasePath::InstructionsMetadata,
+                ".yaml",
+            )),
+            Arc::new(ContentStore::<String>::new(
+                content_root,
+                crate::resources::resources_base_path::ResourcesBasePath::InstructionsMarkdown,
+                ".md",
+            )),
+        )
     }
 
     #[test]

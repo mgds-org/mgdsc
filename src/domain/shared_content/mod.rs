@@ -1,9 +1,6 @@
-pub mod minecraft_files;
-pub mod minecraft_map;
-pub mod minecraft_maps;
-
-pub mod minecraft_world;
-pub mod minecraft_worlds;
-
+pub mod content_item;
+pub mod content_store;
 pub mod instruction;
-pub mod instructions;
+pub mod minecraft_map;
+pub mod minecraft_screenshot;
+pub mod minecraft_world;

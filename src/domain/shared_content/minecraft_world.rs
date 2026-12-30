@@ -1,9 +1,9 @@
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-/// Майнкрафт миры которие были на серверах майнкрафта mgds
-/// то есть миры где люди просто играли не карты для прохождение
-/// или для проведение ивентов по типу прятки.
+/// Minecraft worlds that existed on the MGDS Minecraft servers.
+/// These are worlds where people simply played, rather than maps for
+/// completing challenges or hosting events such as hide-and-seek.
 #[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,5 +79,13 @@ impl MinecraftWorld {
 
     pub fn zip_sha256(&self) -> &str {
         &self.zip_sha256
+    }
+}
+
+impl super::content_item::ContentItem for MinecraftWorld {
+    fn parse(bytes: &[u8], slug: &str) -> std::io::Result<Self> {
+        let item = super::content_item::parse_yaml(bytes, slug, Self::slug)?;
+        super::content_item::validate_checksum(item.zip_sha256())?;
+        Ok(item)
     }
 }

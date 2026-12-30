@@ -1,3 +1,4 @@
+use crate::domain::shared_content::content_store::ContentStore;
 use std::{fmt::Write, sync::Arc};
 
 use axum::{
@@ -10,7 +11,6 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::domain::shared_content::minecraft_files::MinecraftFiles;
 use crate::http::error::ApiError;
 use crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService;
 
@@ -49,7 +49,8 @@ pub async fn api_v0_shared_minecraft_worlds_yaml(
 #[derive(Clone)]
 pub struct ApiV0SharedMinecraftWorldsFileHandlerState {
     pub minecraft_worlds: Arc<MinecraftWorldsService>,
-    pub minecraft_files: Arc<MinecraftFiles>,
+    pub archives: Arc<ContentStore<std::path::PathBuf>>,
+    pub previews: Arc<ContentStore<std::path::PathBuf>>,
 }
 
 /// `GET /api/v0/shared/minecraft/worlds/{slug}/zip`
@@ -61,7 +62,7 @@ pub async fn api_v0_shared_minecraft_worlds_zips(
     Path(slug): Path<String>,
 ) -> Response {
     match state.minecraft_worlds.get_minecraft_world_public(&slug) {
-        Ok(Some(_world)) => match state.minecraft_files.archive_by_slug(&slug) {
+        Ok(Some(_world)) => match state.archives.path_by_slug(&slug).ok().flatten() {
             Some(path_to_zip) => {
                 let Some(filename) = path_to_zip.file_name().and_then(|name| name.to_str()) else {
                     return ApiError::Internal.into_response();
@@ -109,7 +110,7 @@ pub async fn api_v0_shared_minecraft_worlds_preview(
     Path(slug): Path<String>,
 ) -> Response {
     match state.minecraft_worlds.get_minecraft_world_public(&slug) {
-        Ok(Some(_)) => match state.minecraft_files.preview_by_slug(&slug) {
+        Ok(Some(_)) => match state.previews.path_by_slug(&slug).ok().flatten() {
             Some(path) => crate::http::handles::preview_response(
                 &path,
                 "/_internal/minecraft-world-previews/",

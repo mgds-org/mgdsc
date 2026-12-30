@@ -47,6 +47,7 @@ impl ResourceRoots {
             ResourcesBasePath::MinecraftMapMetadata
             | ResourcesBasePath::MinecraftWorldMetadata
             | ResourcesBasePath::InstructionsMetadata
+            | ResourcesBasePath::MinecraftScreenshotMetadata
             | ResourcesBasePath::InstructionsMarkdown => &self.content_root,
 
             // shared root sub folders
@@ -251,8 +252,7 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         use crate::domain::shared_content::{
-            minecraft_files::{MinecraftContentKind, MinecraftFiles},
-            minecraft_maps::MinecraftMaps,
+            content_store::ContentStore, minecraft_map::MinecraftMap,
         };
 
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/unpacker-test-links");
@@ -287,7 +287,11 @@ mod tests {
         fs::write(outside.join("linked.yaml"), b"external metadata").unwrap();
         fs::remove_dir(roots.content_root.join("minecraft_maps")).unwrap();
         symlink(&outside, roots.content_root.join("minecraft_maps")).unwrap();
-        let maps = MinecraftMaps::new(&roots.content_root);
+        let maps = ContentStore::<MinecraftMap>::new(
+            &roots.content_root,
+            crate::resources::resources_base_path::ResourcesBasePath::MinecraftMapMetadata,
+            ".yaml",
+        );
         assert!(maps.slugs().is_empty());
         assert!(maps.get_by_slug("linked").is_err());
 
@@ -295,8 +299,12 @@ mod tests {
         fs::create_dir_all(&archives).unwrap();
         fs::write(outside.join("linked.zip"), b"external archive").unwrap();
         symlink(outside.join("linked.zip"), archives.join("linked.zip")).unwrap();
-        let zips = MinecraftFiles::new(&roots.shared_root, MinecraftContentKind::Map);
-        assert!(zips.archive_by_slug("linked").is_none());
+        let zips = ContentStore::<PathBuf>::new(
+            &roots.shared_root,
+            crate::resources::resources_base_path::ResourcesBasePath::MinecraftMapArchives,
+            ".zip",
+        );
+        assert!(zips.path_by_slug("linked").is_err());
 
         fs::remove_dir_all(base).unwrap();
     }

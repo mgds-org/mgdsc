@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::domain::http::api_v0_shared_minecraft_maps_yaml_res::ApiV0SharedMinecraftMapsYamlRes;
-use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
+use crate::domain::shared_content::{content_store::ContentStore, minecraft_map::MinecraftMap};
 use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
 
 const REFRESH_SECONDS: u64 = 5;
@@ -21,13 +21,13 @@ struct Catalog {
 /// Publishes one snapshot for the list, metadata and archive permissions.
 #[derive(Clone)]
 pub struct MinecraftMapsService {
-    minecraft_maps: Arc<MinecraftMaps>,
+    minecraft_maps: Arc<ContentStore<MinecraftMap>>,
     catalog: Arc<RwLock<Arc<Catalog>>>,
     rebuild_lock: Arc<Mutex<()>>,
 }
 
 impl MinecraftMapsService {
-    pub fn new(minecraft_maps: Arc<MinecraftMaps>) -> Self {
+    pub fn new(minecraft_maps: Arc<ContentStore<MinecraftMap>>) -> Self {
         let catalog = Self::scan(&minecraft_maps, false);
         Self {
             minecraft_maps,
@@ -36,7 +36,7 @@ impl MinecraftMapsService {
         }
     }
 
-    fn scan(store: &MinecraftMaps, rescan: bool) -> Catalog {
+    fn scan(store: &ContentStore<MinecraftMap>, rescan: bool) -> Catalog {
         let scanned_at = Instant::now();
         if rescan {
             store.rebuild_slug_list();
@@ -115,7 +115,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
+    use crate::domain::shared_content::{content_store::ContentStore, minecraft_map::MinecraftMap};
 
     struct TempDir(PathBuf);
 
@@ -171,7 +171,11 @@ zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
     }
 
     fn service(content_root: &Path) -> MinecraftMapsService {
-        MinecraftMapsService::new(Arc::new(MinecraftMaps::new(content_root)))
+        MinecraftMapsService::new(Arc::new(ContentStore::<MinecraftMap>::new(
+            content_root,
+            crate::resources::resources_base_path::ResourcesBasePath::MinecraftMapMetadata,
+            ".yaml",
+        )))
     }
 
     #[test]
