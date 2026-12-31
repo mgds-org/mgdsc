@@ -12,7 +12,7 @@ use tracing::{error, warn};
 
 /// Files named `<slug><suffix>` under one resource directory.
 pub struct ContentStore<T> {
-    index: OnceLock<RwLock<Vec<String>>>,
+    index: OnceLock<RwLock<Vec<String>>>, // slug list
     marker: PhantomData<T>,
     root: PathBuf,
     base: ResourcesBasePath,
@@ -39,12 +39,14 @@ impl<T> ContentStore<T> {
     fn index(&self) -> &RwLock<Vec<String>> {
         self.index.get_or_init(|| RwLock::new(self.scan_slugs()))
     }
+
     pub fn slugs(&self) -> Vec<String> {
         self.index()
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
+
     pub fn rebuild_slug_list(&self) {
         let slugs = self.scan_slugs();
         *self
@@ -53,6 +55,7 @@ impl<T> ContentStore<T> {
             .write()
             .unwrap_or_else(|e| e.into_inner()) = slugs;
     }
+
     pub fn path_by_slug(&self, slug: &str) -> io::Result<Option<PathBuf>> {
         if slug.is_empty() {
             return Ok(None);
@@ -92,6 +95,7 @@ impl<T> ContentStore<T> {
             .map(Some)
             .map_err(|e| with_path(&path, e))
     }
+
     fn scan_slugs(&self) -> Vec<String> {
         let Ok(root) = checked_child(&self.root, Path::new(self.base.base_path())) else {
             return Vec::new();

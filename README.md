@@ -397,7 +397,7 @@ createDate: 2026-01-01
 tags: ["example", "guide"]
 ```
 
-The `slug` must match the filename. The instructions store scans the directory for `*.yaml` files, keeps a sorted slug list and parses a file on demand. The slug list is rebuilt every 20 seconds by the index scheduler, so added or removed instruction files appear without a restart; instruction metadata and Markdown are read from disk on each request. Instruction Markdown files live in `data/content/instructions_markdown/<slug>.md`. The bundled example is copied to `data/examples/instructions/instruction.example.yaml`.
+The `slug` must match the filename. The instructions store scans the directory for `*.yaml` files and keeps a sorted slug list together with cached parsed metadata and Markdown bodies in memory. The cache is rebuilt every 20 seconds by the index scheduler, so added, removed or edited instruction files and Markdown appear without a restart while requests avoid disk reads. Instruction Markdown files live in `data/content/instructions_markdown/<slug>.md`. The bundled example is copied to `data/examples/instructions/instruction.example.yaml`.
 
 Screenshot metadata lives in `data/content/minecraft_screenshots/<slug>.yaml`, while the original PNG files live in `data/shared/minecraft_screenshots/<slug>.png`:
 

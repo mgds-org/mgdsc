@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::domain::http::api_v0_shared_instructions_markdown_res::ApiV0SharedInstructionsMarkdownRes;
 use crate::domain::http::api_v0_shared_instructions_yaml_res::ApiV0SharedInstructionsYamlRes;
@@ -11,45 +12,108 @@ const REFRESH_SECONDS: u64 = 20;
 type PublicInstruction = ApiV0SharedInstructionsYamlRes;
 type PublicMarkdown = ApiV0SharedInstructionsMarkdownRes;
 
-/// Application-facing access to instruction metadata.
+struct Catalog {
+    slugs: Arc<Vec<String>>,
+    instructions: HashMap<String, io::Result<Option<Arc<PublicInstruction>>>>,
+    markdown: HashMap<String, io::Result<Option<Arc<PublicMarkdown>>>>,
+}
+
+/// Application-facing access to instruction metadata and Markdown bodies.
 ///
-/// Kept as a thin boundary over [`ContentStore<Instruction>`] so future filtering,
-/// validation or catalog caching can live here without changing HTTP handlers.
+/// Publishes one in-memory snapshot of the instructions so list, metadata and
+/// Markdown requests do not touch the disk. The snapshot is rebuilt by the
+/// index scheduler.
 #[derive(Clone)]
 pub struct InstructionsService {
     instructions: Arc<ContentStore<Instruction>>,
-    markdown: Arc<ContentStore<String>>,
+    instructions_markdown: Arc<ContentStore<String>>,
+    catalog: Arc<RwLock<Arc<Catalog>>>,
+    rebuild_lock: Arc<Mutex<()>>,
 }
 
 impl InstructionsService {
     pub fn new(
         instructions: Arc<ContentStore<Instruction>>,
-        markdown: Arc<ContentStore<String>>,
+        instructions_markdown: Arc<ContentStore<String>>,
     ) -> Self {
-        instructions.rebuild_slug_list();
+        let catalog = Self::scan(&instructions, &instructions_markdown, true);
         Self {
             instructions,
-            markdown,
+            instructions_markdown,
+            catalog: Arc::new(RwLock::new(Arc::new(catalog))),
+            rebuild_lock: Arc::new(Mutex::new(())),
         }
+    }
+
+    fn scan(
+        instructions: &ContentStore<Instruction>,
+        markdown: &ContentStore<String>,
+        rescan: bool,
+    ) -> Catalog {
+        if rescan {
+            instructions.rebuild_slug_list();
+        }
+        let slugs = instructions.slugs();
+        let mut instructions_map = HashMap::new();
+        let mut markdown_map = HashMap::new();
+        for slug in &slugs {
+            let instruction = instructions.get_by_slug(slug).map(|instruction| {
+                instruction.map(|value| Arc::new(PublicInstruction::from(&value)))
+            });
+            let markdown_entry = match &instruction {
+                Ok(None) => Ok(None),
+                Ok(Some(_)) => markdown.get_by_slug(slug).map(|markdown| {
+                    markdown.map(|value| Arc::new(PublicMarkdown { markdown: value }))
+                }),
+                Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+            };
+            instructions_map.insert(slug.clone(), instruction);
+            markdown_map.insert(slug.clone(), markdown_entry);
+        }
+        Catalog {
+            slugs: Arc::new(slugs),
+            instructions: instructions_map,
+            markdown: markdown_map,
+        }
+    }
+
+    fn rebuild_catalog(&self) {
+        let _guard = self.rebuild_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let catalog = Arc::new(Self::scan(
+            &self.instructions,
+            &self.instructions_markdown,
+            true,
+        ));
+        let previous = {
+            let mut current = self.catalog.write().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(&mut *current, catalog)
+        };
+        drop(previous);
+    }
+
+    fn snapshot(&self) -> Arc<Catalog> {
+        Arc::clone(&self.catalog.read().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn get_instructions_list(&self) -> Arc<Vec<String>> {
-        Arc::new(self.instructions.slugs())
+        Arc::clone(&self.snapshot().slugs)
     }
 
     pub fn get_instruction(&self, slug: &str) -> io::Result<Option<Arc<PublicInstruction>>> {
-        self.instructions
-            .get_by_slug(slug)
-            .map(|instruction| instruction.map(|value| Arc::new(PublicInstruction::from(&value))))
+        match self.snapshot().instructions.get(slug) {
+            Some(Ok(Some(instruction))) => Ok(Some(Arc::clone(instruction))),
+            Some(Ok(None)) | None => Ok(None),
+            Some(Err(error)) => Err(io::Error::new(error.kind(), error.to_string())),
+        }
     }
 
     pub fn get_instruction_markdown(&self, slug: &str) -> io::Result<Option<Arc<PublicMarkdown>>> {
-        if self.instructions.get_by_slug(slug)?.is_none() {
-            return Ok(None);
+        match self.snapshot().markdown.get(slug) {
+            Some(Ok(Some(markdown))) => Ok(Some(Arc::clone(markdown))),
+            Some(Ok(None)) => Ok(None),
+            Some(Err(error)) => Err(io::Error::new(error.kind(), error.to_string())),
+            None => Ok(None),
         }
-        self.markdown
-            .get_by_slug(slug)
-            .map(|markdown| markdown.map(|value| Arc::new(PublicMarkdown { markdown: value })))
     }
 }
 
@@ -57,7 +121,7 @@ impl IndexRebuildable for InstructionsService {
     fn rebuild_index(&self) -> RebuildFuture<'_> {
         let service = self.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || service.instructions.rebuild_slug_list()).await?;
+            tokio::task::spawn_blocking(move || service.rebuild_catalog()).await?;
             Ok(())
         })
     }
@@ -243,5 +307,50 @@ tags:
 
         assert_eq!(*service.get_instructions_list(), ["late"]);
         assert_eq!(service.rebuild_index_duration_in_seconds(), 20);
+    }
+
+    #[tokio::test]
+    async fn markdown_is_served_from_cache_until_next_rebuild() {
+        use crate::scheduler::rebuild_index::rebuild_index_scheduler::IndexRebuildable;
+
+        let dir = TempDir::new();
+        write_instruction(dir.path(), "alpha", "Alpha");
+        let markdown_dir = dir.path().join("instructions_markdown");
+        fs::create_dir_all(&markdown_dir).unwrap();
+        fs::write(markdown_dir.join("alpha.md"), "# Old").unwrap();
+        let service = service(dir.path());
+
+        fs::write(markdown_dir.join("alpha.md"), "# New").unwrap();
+        write_instruction(dir.path(), "beta", "Beta");
+        fs::write(markdown_dir.join("beta.md"), "# Beta").unwrap();
+
+        assert_eq!(
+            service
+                .get_instruction_markdown("alpha")
+                .unwrap()
+                .unwrap()
+                .markdown,
+            "# Old"
+        );
+        assert!(service.get_instruction("beta").unwrap().is_none());
+
+        service.rebuild_index().await.unwrap();
+
+        assert_eq!(
+            service
+                .get_instruction_markdown("alpha")
+                .unwrap()
+                .unwrap()
+                .markdown,
+            "# New"
+        );
+        assert_eq!(
+            service
+                .get_instruction_markdown("beta")
+                .unwrap()
+                .unwrap()
+                .markdown,
+            "# Beta"
+        );
     }
 }
