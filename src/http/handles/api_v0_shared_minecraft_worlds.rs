@@ -92,6 +92,7 @@ pub async fn api_v0_shared_minecraft_worlds_zips(
     }
 }
 
+/// Builds the internal nginx URI for a world archive filename.
 fn archive_uri(filename: &str) -> String {
     let mut uri = String::from("/_internal/minecraft-world-archives/");
     for byte in filename.bytes() {
