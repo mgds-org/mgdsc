@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use crate::domain::http::api_v0_shared_minecraft_worlds_yaml_res::ApiV0SharedMinecraftWorldsYamlRes;
-use crate::domain::shared_content::minecraft_worlds::MinecraftWorlds;
+use crate::domain::shared_content::{content_store::ContentStore, minecraft_world::MinecraftWorld};
 use crate::scheduler::rebuild_index::rebuild_index_scheduler::{IndexRebuildable, RebuildFuture};
 
 const REFRESH_SECONDS: u64 = 5;
@@ -21,13 +21,13 @@ struct Catalog {
 /// Publishes one snapshot for the list, metadata and archive permissions.
 #[derive(Clone)]
 pub struct MinecraftWorldsService {
-    minecraft_worlds: Arc<MinecraftWorlds>,
+    minecraft_worlds: Arc<ContentStore<MinecraftWorld>>,
     catalog: Arc<RwLock<Arc<Catalog>>>,
     rebuild_lock: Arc<Mutex<()>>,
 }
 
 impl MinecraftWorldsService {
-    pub fn new(minecraft_worlds: Arc<MinecraftWorlds>) -> Self {
+    pub fn new(minecraft_worlds: Arc<ContentStore<MinecraftWorld>>) -> Self {
         let catalog = Self::scan(&minecraft_worlds, false);
         Self {
             minecraft_worlds,
@@ -36,7 +36,7 @@ impl MinecraftWorldsService {
         }
     }
 
-    fn scan(store: &MinecraftWorlds, rescan: bool) -> Catalog {
+    fn scan(store: &ContentStore<MinecraftWorld>, rescan: bool) -> Catalog {
         let scanned_at = Instant::now();
         if rescan {
             store.rebuild_slug_list();
@@ -123,7 +123,11 @@ mod tests {
             "../../resources_data/examples/minecraft_worlds/minecraft_world.example.yaml"
         );
         fs::write(folder.join("example-world.yaml"), example).unwrap();
-        let service = MinecraftWorldsService::new(Arc::new(MinecraftWorlds::new(dir.path())));
+        let service = MinecraftWorldsService::new(Arc::new(ContentStore::<MinecraftWorld>::new(
+            dir.path(),
+            crate::resources::resources_base_path::ResourcesBasePath::MinecraftWorldMetadata,
+            ".yaml",
+        )));
         assert!(
             service
                 .get_minecraft_world_public("example-world")

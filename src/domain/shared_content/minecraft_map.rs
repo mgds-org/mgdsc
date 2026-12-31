@@ -112,3 +112,119 @@ impl MinecraftMap {
         &self.zip_sha256
     }
 }
+
+impl super::content_item::ContentItem for MinecraftMap {
+    fn parse(bytes: &[u8], slug: &str) -> std::io::Result<Self> {
+        let item = super::content_item::parse_yaml(bytes, slug, Self::slug)?;
+        super::content_item::validate_checksum(item.zip_sha256())?;
+        Ok(item)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::MinecraftMap;
+    use crate::domain::shared_content::content_store::ContentStore;
+    use crate::resources::resources_base_path::ResourcesBasePath;
+    use std::fs;
+    use std::path::Path;
+    use tempfile::TempDir;
+    fn write_map(content_root: &Path, slug: &str, published: bool) {
+        let yaml = format!(
+            r#"slug: "{slug}"
+name: "Test map"
+authors:
+  - "Author"
+description: "Description"
+license: "CC0"
+mapVersion: "1.0.0"
+releaseDate: 2026-01-01
+minecraftVersion: "1.21.4"
+published: {published}
+preview: false
+zipSha256: "0000000000000000000000000000000000000000000000000000000000000000"
+"#
+        );
+        fs::write(
+            content_root
+                .join("minecraft_maps")
+                .join(format!("{slug}.yaml")),
+            yaml,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn parses_map_yaml() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("minecraft_maps")).unwrap();
+        write_map(dir.path(), "example-map", true);
+
+        let maps = ContentStore::<MinecraftMap>::new(
+            dir.path(),
+            ResourcesBasePath::MinecraftMapMetadata,
+            ".yaml",
+        );
+        let map = maps
+            .get_by_slug("example-map")
+            .unwrap()
+            .expect("map should parse");
+
+        assert_eq!(map.slug(), "example-map");
+        assert_eq!(map.name(), "Test map");
+        assert_eq!(map.authors(), ["Author".to_owned()]);
+        assert_eq!(map.release_date().to_string(), "2026-01-01");
+        assert!(map.published());
+        assert!(!map.preview());
+    }
+
+    #[test]
+    fn rejects_mismatched_slug_and_invalid_checksum() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("minecraft_maps")).unwrap();
+        write_map(dir.path(), "example", true);
+        let path = dir.path().join("minecraft_maps/example.yaml");
+        let yaml = fs::read_to_string(&path).unwrap();
+        let maps = ContentStore::<MinecraftMap>::new(
+            dir.path(),
+            ResourcesBasePath::MinecraftMapMetadata,
+            ".yaml",
+        );
+        let checksum = "0".repeat(64);
+
+        for (invalid_yaml, expected_message) in [
+            (
+                yaml.replace("slug: \"example\"", "slug: \"other\""),
+                "must match filename slug",
+            ),
+            (yaml.replace(&checksum, &"0".repeat(63)), "zipSha256"),
+            (yaml.replace(&checksum, &"g".repeat(64)), "zipSha256"),
+        ] {
+            fs::write(&path, invalid_yaml).unwrap();
+            let error = maps.get_by_slug("example").unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+            let message = error.to_string();
+            assert!(message.contains("example.yaml"));
+            assert!(message.contains(expected_message));
+        }
+
+        fs::write(&path, yaml.replace(&checksum, &"A".repeat(64))).unwrap();
+        assert!(maps.get_by_slug("example").unwrap().is_some());
+    }
+
+    #[test]
+    fn rejects_unknown_and_invalid_slugs() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("minecraft_maps")).unwrap();
+        write_map(dir.path(), "known", true);
+        let maps = ContentStore::<MinecraftMap>::new(
+            dir.path(),
+            ResourcesBasePath::MinecraftMapMetadata,
+            ".yaml",
+        );
+
+        assert!(maps.get_by_slug("").unwrap().is_none());
+        assert!(maps.get_by_slug("unknown").unwrap().is_none());
+        assert!(maps.get_by_slug("../known").unwrap().is_none());
+        assert!(maps.get_by_slug("known/../known").unwrap().is_none());
+    }
+}

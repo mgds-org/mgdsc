@@ -1,3 +1,6 @@
+use crate::domain::shared_content::instruction::Instruction;
+use crate::domain::shared_content::minecraft_world::MinecraftWorld;
+use crate::resources::resources_base_path::ResourcesBasePath;
 mod build_info;
 mod envs;
 
@@ -18,8 +21,11 @@ use tracing::{error, info};
 use resources::{ResourceRoots, ResourcesUnpacker};
 
 use crate::config::ConfigLoader;
-use crate::domain::shared_content::minecraft_files::{MinecraftContentKind, MinecraftFiles};
-use crate::domain::shared_content::minecraft_maps::MinecraftMaps;
+
+use crate::domain::shared_content::{
+    content_store::ContentStore, minecraft_map::MinecraftMap,
+    minecraft_screenshot::MinecraftScreenshot,
+};
 use crate::http::init_http::init_http;
 use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
     IndexRebuildable, RebuildIndexScheduler,
@@ -27,6 +33,7 @@ use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
 use crate::services::discord_roles::discord_roles_service::DiscordRolesService;
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
+use crate::services::shared_content::minecraft_screenshots_service::MinecraftScreenshotsService;
 
 const MGDS_LOGO: &str = include_str!("logo.txt");
 
@@ -94,30 +101,46 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // init services that need fs infra.
-    let minecraft_maps = Arc::new(MinecraftMaps::new(&roots.content_root));
-    let minecraft_maps_service = Arc::new(MinecraftMapsService::new(minecraft_maps));
-    let minecraft_files = Arc::new(MinecraftFiles::new(
-        &roots.shared_root,
-        MinecraftContentKind::Map,
+    let minecraft_maps = Arc::new(ContentStore::<MinecraftMap>::new(
+        &roots.content_root,
+        ResourcesBasePath::MinecraftMapMetadata,
+        ".yaml",
     ));
-
-    let minecraft_worlds = Arc::new(
-        crate::domain::shared_content::minecraft_worlds::MinecraftWorlds::new(&roots.content_root),
-    );
+    let minecraft_maps_service = Arc::new(MinecraftMapsService::new(minecraft_maps));
+    let minecraft_worlds = Arc::new(ContentStore::<MinecraftWorld>::new(
+        &roots.content_root,
+        ResourcesBasePath::MinecraftWorldMetadata,
+        ".yaml",
+    ));
     let minecraft_worlds_service = Arc::new(
         crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService::new(
             minecraft_worlds,
         ),
     );
 
-    let instructions = Arc::new(
-        crate::domain::shared_content::instructions::Instructions::new(&roots.content_root),
-    );
+    let instructions = Arc::new(ContentStore::<Instruction>::new(
+        &roots.content_root,
+        ResourcesBasePath::InstructionsMetadata,
+        ".yaml",
+    ));
+    let instruction_markdown = Arc::new(ContentStore::<String>::new(
+        &roots.content_root,
+        ResourcesBasePath::InstructionsMarkdown,
+        ".md",
+    ));
     let instructions_service = Arc::new(
         crate::services::shared_content::instructions_service::InstructionsService::new(
             instructions,
+            instruction_markdown,
         ),
     );
+    let minecraft_screenshots = Arc::new(ContentStore::<MinecraftScreenshot>::new(
+        &roots.content_root,
+        ResourcesBasePath::MinecraftScreenshotMetadata,
+        ".yaml",
+    ));
+    let minecraft_screenshots_service =
+        Arc::new(MinecraftScreenshotsService::new(minecraft_screenshots));
 
     // init schedules.
 
@@ -130,6 +153,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ("minecraft_maps", minecraft_maps_service.clone()),
         ("minecraft_worlds", minecraft_worlds_service.clone()),
         ("instructions", instructions_service.clone()),
+        (
+            "minecraft_screenshots",
+            minecraft_screenshots_service.clone(),
+        ),
     ];
     if let Some(service) = &discord_roles_service {
         services_to_rebuild.push(("discord_roles", service.clone()));
@@ -140,11 +167,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         minecraft_maps_service,
         minecraft_worlds_service,
         instructions_service,
-        minecraft_files,
-        Arc::new(MinecraftFiles::new(
-            &roots.shared_root,
-            MinecraftContentKind::World,
-        )),
+        minecraft_screenshots_service,
+        &roots.shared_root,
         minecraft_servers_status_checker,
         discord_roles_service,
     );

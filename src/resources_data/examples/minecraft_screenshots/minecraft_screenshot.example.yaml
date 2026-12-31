@@ -1,0 +1,14 @@
+# Example Minecraft screenshot metadata file.
+# Copy this file to data/content/minecraft_screenshots/<slug>.yaml and place
+# the original PNG at data/shared/minecraft_screenshots/<slug>.png.
+
+# Value used to build the screenshot URLs. Must match the filename and PNG name.
+slug: "example-screenshot"
+
+# Screenshot name displayed on the page.
+name: "Example Screenshot"
+
+# Tags used to group and search screenshots.
+tags:
+  - "example"
+  - "sky"

@@ -14,6 +14,7 @@ pub mod api_v0_discord_roles;
 pub mod api_v0_health;
 pub mod api_v0_shared_instructions;
 pub mod api_v0_shared_minecraft_maps;
+pub mod api_v0_shared_minecraft_screenshots;
 pub mod api_v0_shared_minecraft_worlds;
 pub mod api_v0_status;
 pub mod api_v0_status_minecraft_servers;
@@ -67,8 +68,12 @@ pub(crate) fn zip_content_disposition(filename: &str) -> Option<HeaderValue> {
     HeaderValue::from_str(&value).ok()
 }
 
-/// Builds an internal redirect for an inline WebP preview.
-pub(crate) fn preview_response(path: &Path, prefix: &str) -> Response {
+/// Builds an internal redirect for an inline file served by nginx.
+pub(crate) fn inline_file_response(
+    path: &Path,
+    prefix: &str,
+    content_type: &'static str,
+) -> Response {
     let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
         return ApiError::Internal.into_response();
     };
@@ -85,10 +90,15 @@ pub(crate) fn preview_response(path: &Path, prefix: &str) -> Response {
             StatusCode::OK,
             [
                 (HeaderName::from_static("x-accel-redirect"), uri),
-                (CONTENT_TYPE, HeaderValue::from_static("image/webp")),
+                (CONTENT_TYPE, HeaderValue::from_static(content_type)),
             ],
         )
             .into_response(),
         Err(_) => ApiError::Internal.into_response(),
     }
+}
+
+/// Builds an internal redirect for an inline WebP preview.
+pub(crate) fn preview_response(path: &Path, prefix: &str) -> Response {
+    inline_file_response(path, prefix, "image/webp")
 }
