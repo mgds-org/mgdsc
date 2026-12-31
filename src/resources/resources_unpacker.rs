@@ -53,12 +53,14 @@ impl ResourceRoots {
             // shared root sub folders
             ResourcesBasePath::MinecraftMapArchives
             | ResourcesBasePath::MinecraftWorldArchives
+            | ResourcesBasePath::MinecraftScreenshotFiles
             | ResourcesBasePath::MinecraftMapPreviews
             | ResourcesBasePath::MinecraftWorldPreviews => &self.shared_root,
 
             // examples root sub folders
             ResourcesBasePath::ExampleMapMetadata
             | ResourcesBasePath::ExampleWorldMetadata
+            | ResourcesBasePath::ExampleScreenshotMetadata
             | ResourcesBasePath::ExampleInstructionMetadata => &self.examples_root,
         }
     }
@@ -177,12 +179,32 @@ impl ResourcesUnpacker {
                 },
             )?
         };
+        let relative = ResourcesBasePath::ExampleScreenshotMetadata
+            .resolve("minecraft_screenshot.example.yaml")?;
+        let target = checked_child(&roots.examples_root, Path::new(&relative))?;
+        let screenshot_installed = if target.is_file() {
+            false
+        } else {
+            install_file(
+                target.parent().expect("example has a parent directory"),
+                &target,
+                |file| {
+                    file.write_all(include_bytes!(
+                        "../resources_data/examples/minecraft_screenshots/minecraft_screenshot.example.yaml"
+                    ))
+                },
+            )?
+        };
         if !current {
             let marker = checked_child(&roots.examples_root, Path::new(MARKER_FILE))?;
             fs::write(marker, format!("{}\n", self.version))?;
         }
 
-        Ok(installed || world_installed || instruction_installed || !current)
+        Ok(installed
+            || world_installed
+            || screenshot_installed
+            || instruction_installed
+            || !current)
     }
 }
 
@@ -318,10 +340,12 @@ mod tests {
         assert!(roots.quarantine_root.is_dir());
         assert!(roots.shared_root.join("minecraft_maps_previews").is_dir());
         assert!(roots.shared_root.join("minecraft_worlds_previews").is_dir());
+        assert!(roots.shared_root.join("minecraft_screenshots").is_dir());
         assert!(roots.content_root.join("instructions").is_dir());
         assert!(roots.quarantine_root.is_dir());
         assert!(roots.content_root.join("instructions_markdown").is_dir());
         assert!(roots.examples_root.join("instructions").is_dir());
+        assert!(roots.examples_root.join("minecraft_screenshots").is_dir());
 
         roots.examples_root = base.path().join("restored-examples");
         assert!(unpacker.unpack(&roots).unwrap());
@@ -342,6 +366,17 @@ mod tests {
             )
             .unwrap(),
             include_bytes!("../resources_data/examples/instructions/instruction.example.yaml")
+        );
+        assert_eq!(
+            std::fs::read(
+                roots
+                    .examples_root
+                    .join("minecraft_screenshots/minecraft_screenshot.example.yaml")
+            )
+            .unwrap(),
+            include_bytes!(
+                "../resources_data/examples/minecraft_screenshots/minecraft_screenshot.example.yaml"
+            )
         );
         assert!(!unpacker.unpack(&roots).unwrap());
         assert!(roots.quarantine_root.is_dir());

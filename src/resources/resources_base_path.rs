@@ -7,6 +7,8 @@ pub enum ResourcesBasePath {
     MinecraftMapArchives,
     /// Minecraft server world ZIP archives.
     MinecraftWorldArchives,
+    /// Original Minecraft screenshot files shared from the Discord server.
+    MinecraftScreenshotFiles,
 
     /// Minecraft map and world preview images.
     MinecraftMapPreviews,
@@ -25,6 +27,8 @@ pub enum ResourcesBasePath {
     /// Instruction Markdown bodies.
     InstructionsMarkdown,
     MinecraftScreenshotMetadata,
+    /// Example Minecraft screenshot YAML.
+    ExampleScreenshotMetadata,
     /// Example instruction YAML.
     ExampleInstructionMetadata,
 
@@ -34,9 +38,10 @@ pub enum ResourcesBasePath {
 
 impl ResourcesBasePath {
     /// Directories created if missing, including for empty forks.
-    pub const ALL: [ResourcesBasePath; 12] = [
+    pub const ALL: [ResourcesBasePath; 14] = [
         ResourcesBasePath::MinecraftMapArchives,
         ResourcesBasePath::MinecraftWorldArchives,
+        ResourcesBasePath::MinecraftScreenshotFiles,
         ResourcesBasePath::MinecraftMapPreviews,
         ResourcesBasePath::MinecraftWorldPreviews,
         ResourcesBasePath::MinecraftMapMetadata,
@@ -45,6 +50,7 @@ impl ResourcesBasePath {
         ResourcesBasePath::InstructionsMetadata,
         ResourcesBasePath::InstructionsMarkdown,
         ResourcesBasePath::MinecraftScreenshotMetadata,
+        ResourcesBasePath::ExampleScreenshotMetadata,
         ResourcesBasePath::ExampleInstructionMetadata,
         ResourcesBasePath::ExampleMapMetadata,
     ];
@@ -54,12 +60,15 @@ impl ResourcesBasePath {
         match self {
             Self::MinecraftMapArchives => "minecraft_maps_zips/",
             Self::MinecraftWorldArchives => "minecraft_worlds_zips/",
+            Self::MinecraftScreenshotFiles => "minecraft_screenshots/",
             Self::MinecraftMapPreviews => "minecraft_maps_previews/",
             Self::MinecraftWorldPreviews => "minecraft_worlds_previews/",
             Self::MinecraftMapMetadata | Self::ExampleMapMetadata => "minecraft_maps/",
             Self::MinecraftWorldMetadata | Self::ExampleWorldMetadata => "minecraft_worlds/",
             Self::InstructionsMetadata | Self::ExampleInstructionMetadata => "instructions/",
-            Self::MinecraftScreenshotMetadata => "minecraft_screenshots/",
+            Self::MinecraftScreenshotMetadata | Self::ExampleScreenshotMetadata => {
+                "minecraft_screenshots/"
+            }
             Self::InstructionsMarkdown => "instructions_markdown/",
         }
     }

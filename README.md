@@ -102,11 +102,20 @@ location ^~ /_internal/minecraft-world-previews/ {
     disable_symlinks on from=$document_root;
     default_type image/webp;
 }
+
+location ^~ /_internal/minecraft-screenshots/ {
+    internal;
+    alias /srv/mgdsc/data/shared/minecraft_screenshots/;
+    disable_symlinks on from=$document_root;
+    default_type image/png;
+}
 ```
 
 When moving the shared directory, update `resources.sharedBasePath` and the nginx `alias`. The public download URL stays the same.
 
 Place preview images at `minecraft_maps_previews/<slug>.webp` or `minecraft_worlds_previews/<slug>.webp` inside the shared root. The corresponding `/preview` endpoint returns an `X-Accel-Redirect` with `Content-Type: image/webp` for a published object, or 404 if the object or image is unavailable. A map's `preview` metadata flag does not prevent access to its image.
+
+Screenshot metadata lives in `data/content/minecraft_screenshots/<slug>.yaml`, while the original screenshot files live in `data/shared/minecraft_screenshots/` and are served by nginx through the internal `/_internal/minecraft-screenshots/` location.
 
 ## Minecraft server emulator
 
@@ -163,6 +172,9 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/yaml` | Public metadata of a published world |
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/preview` | WebP preview for a published world |
 | `GET` | `/api/v0/shared/minecraft/worlds/{slug}/zip` | `X-Accel-Redirect` response for a published world archive |
+| `GET` | `/api/v0/shared/minecraft/screenshots/list` | Slugs of all Minecraft screenshots |
+| `GET` | `/api/v0/shared/minecraft/screenshots/{slug}/yaml` | Public metadata of a screenshot |
+| `GET` | `/api/v0/shared/minecraft/screenshots/{slug}/png` | `X-Accel-Redirect` response for the original PNG screenshot |
 | `GET` | `/api/v0/shared/instructions/list` | Slugs of all instructions |
 | `GET` | `/api/v0/shared/instructions/{slug}/yaml` | Public metadata of an instruction |
 | `GET` | `/api/v0/shared/instructions/{slug}/markdown` | Markdown body of an instruction |
@@ -242,6 +254,30 @@ Worlds follow the same publication rules as maps: only YAML files with `publishe
 Returns `404 not_found` for an unknown or unpublished slug.
 
 **`GET /api/v0/shared/minecraft/worlds/{slug}/zip`** — returns `200` with `X-Accel-Redirect: /_internal/minecraft-world-archives/<filename>`, `Content-Disposition: attachment; filename="<slug>.zip"`, and `{"status":"ok"}`, mirroring the map ZIP endpoint. The world must be published and have a matching ZIP; otherwise `404 not_found`.
+
+### Minecraft screenshots
+
+Every valid YAML file in `minecraft_screenshots/` is exposed; screenshots do not have a `published` flag yet.
+
+**`GET /api/v0/shared/minecraft/screenshots/list`** — JSON array of all screenshot slugs, sorted alphabetically:
+
+```json
+["example-screenshot", "sunset"]
+```
+
+**`GET /api/v0/shared/minecraft/screenshots/{slug}/yaml`** — public metadata of a screenshot, with `snake_case` keys:
+
+```json
+{
+  "slug": "example-screenshot",
+  "name": "Example Screenshot",
+  "tags": ["example", "sky"]
+}
+```
+
+Returns `404 not_found` for an unknown slug and `500 internal_error` if the metadata file cannot be parsed.
+
+**`GET /api/v0/shared/minecraft/screenshots/{slug}/png`** — returns `200` with `X-Accel-Redirect: /_internal/minecraft-screenshots/<filename>` and `Content-Type: image/png`, so nginx serves `data/shared/minecraft_screenshots/<slug>.png` without copying it through Rust. The metadata file and PNG must both exist; otherwise `404 not_found` is returned. Corrupt metadata returns `500 internal_error`.
 
 ### Instructions
 
@@ -346,8 +382,8 @@ All runtime files live in `data/`:
 
 | Directory | Purpose |
 | --- | --- |
-| `data/content/` | Operator-owned content, including Minecraft map, world and instruction metadata and instruction Markdown files |
-| `data/shared/` | Operator-owned downloadable archives (for example, map zips) |
+| `data/content/` | Operator-owned content, including Minecraft map, world, screenshot and instruction metadata and instruction Markdown files |
+| `data/shared/` | Operator-owned downloadable archives and source files (for example, map/world zips, preview images and original screenshot PNGs) |
 | `data/examples/` | Bundled metadata examples and the resource unpacking version marker |
 
 Instruction metadata lives in `data/content/instructions/<slug>.yaml`. Each file uses `camelCase` keys:
@@ -363,7 +399,17 @@ tags: ["example", "guide"]
 
 The `slug` must match the filename. The instructions store scans the directory for `*.yaml` files, keeps a sorted slug list and parses a file on demand. The slug list is rebuilt every 20 seconds by the index scheduler, so added or removed instruction files appear without a restart; instruction metadata and Markdown are read from disk on each request. Instruction Markdown files live in `data/content/instructions_markdown/<slug>.md`. The bundled example is copied to `data/examples/instructions/instruction.example.yaml`.
 
-At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, `data/examples/minecraft_worlds/minecraft_world.example.yaml` and `data/examples/instructions/instruction.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/examples/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied metadata, Markdown files and archives.
+Screenshot metadata lives in `data/content/minecraft_screenshots/<slug>.yaml`, while the original PNG files live in `data/shared/minecraft_screenshots/<slug>.png`:
+
+```yaml
+slug: "example-screenshot"
+name: "Example Screenshot"
+tags: ["example", "sky"]
+```
+
+The `slug` must match the YAML filename and the PNG filename. The slug list is rebuilt every 20 seconds by the index scheduler.
+
+At startup, the server restores missing bundled files, including `data/examples/minecraft_maps/minecraft_map.example.yaml`, `data/examples/minecraft_worlds/minecraft_world.example.yaml`, `data/examples/minecraft_screenshots/minecraft_screenshot.example.yaml` and `data/examples/instructions/instruction.example.yaml`, for the configured resource roots. It preserves existing files and operator edits and records the build version in `data/examples/`. The server creates the directory structure under `data/content/` and `data/shared/` for operator-supplied metadata, Markdown files, screenshot sources and archives.
 
 Configured resource roots may point to physical directories through symbolic links. The three physical roots must be distinct and must not contain one another. Resource paths below those roots must use ordinary directories and files. Keep root and directory paths stable while the server and reverse proxy are using them.
 

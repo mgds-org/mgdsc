@@ -22,7 +22,10 @@ use resources::{ResourceRoots, ResourcesUnpacker};
 
 use crate::config::ConfigLoader;
 
-use crate::domain::shared_content::{content_store::ContentStore, minecraft_map::MinecraftMap};
+use crate::domain::shared_content::{
+    content_store::ContentStore, minecraft_map::MinecraftMap,
+    minecraft_screenshot::MinecraftScreenshot,
+};
 use crate::http::init_http::init_http;
 use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
     IndexRebuildable, RebuildIndexScheduler,
@@ -30,6 +33,7 @@ use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
 use crate::services::discord_roles::discord_roles_service::DiscordRolesService;
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
+use crate::services::shared_content::minecraft_screenshots_service::MinecraftScreenshotsService;
 
 const MGDS_LOGO: &str = include_str!("logo.txt");
 
@@ -130,6 +134,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             instruction_markdown,
         ),
     );
+    let minecraft_screenshots = Arc::new(ContentStore::<MinecraftScreenshot>::new(
+        &roots.content_root,
+        ResourcesBasePath::MinecraftScreenshotMetadata,
+        ".yaml",
+    ));
+    let minecraft_screenshots_service =
+        Arc::new(MinecraftScreenshotsService::new(minecraft_screenshots));
 
     // init schedules.
 
@@ -142,6 +153,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ("minecraft_maps", minecraft_maps_service.clone()),
         ("minecraft_worlds", minecraft_worlds_service.clone()),
         ("instructions", instructions_service.clone()),
+        (
+            "minecraft_screenshots",
+            minecraft_screenshots_service.clone(),
+        ),
     ];
     if let Some(service) = &discord_roles_service {
         services_to_rebuild.push(("discord_roles", service.clone()));
@@ -152,6 +167,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         minecraft_maps_service,
         minecraft_worlds_service,
         instructions_service,
+        minecraft_screenshots_service,
         &roots.shared_root,
         minecraft_servers_status_checker,
         discord_roles_service,

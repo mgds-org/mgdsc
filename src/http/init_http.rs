@@ -11,7 +11,8 @@ use tower_http::catch_panic::CatchPanicLayer;
 
 use crate::http::handles::{
     api_v0_discord_roles, api_v0_health, api_v0_shared_instructions, api_v0_shared_minecraft_maps,
-    api_v0_shared_minecraft_worlds, api_v0_status_minecraft_servers, api_v0_version,
+    api_v0_shared_minecraft_screenshots, api_v0_shared_minecraft_worlds,
+    api_v0_status_minecraft_servers, api_v0_version,
 };
 use crate::http::{error::ApiError, handles::api_v0_status};
 use crate::services::discord_roles::discord_roles_service::{
@@ -20,6 +21,7 @@ use crate::services::discord_roles::discord_roles_service::{
 use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
 use crate::services::shared_content::instructions_service::InstructionsService;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
+use crate::services::shared_content::minecraft_screenshots_service::MinecraftScreenshotsService;
 use crate::{
     domain::shared_content::content_store::ContentStore,
     http::handles::api_v0_shared_minecraft_maps::ApiV0SharedMinecraftMapsFileHandlerState,
@@ -33,6 +35,7 @@ pub fn init_http(
         crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService,
     >,
     instructions_service: Arc<InstructionsService>,
+    minecraft_screenshots_service: Arc<MinecraftScreenshotsService>,
     shared_root: &std::path::Path,
     minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
     discord_roles_service: Option<Arc<DiscordRolesService>>,
@@ -126,6 +129,34 @@ pub fn init_http(
         )
         .with_state(instructions_service);
 
+    let screenshots_router = Router::new()
+        .route(
+            "/api/v0/shared/minecraft/screenshots/list",
+            get(api_v0_shared_minecraft_screenshots::api_v0_shared_minecraft_screenshots_list),
+        )
+        .route(
+            "/api/v0/shared/minecraft/screenshots/{slug}/yaml",
+            get(api_v0_shared_minecraft_screenshots::api_v0_shared_minecraft_screenshots_yaml),
+        )
+        .with_state(minecraft_screenshots_service.clone())
+        .merge(
+            Router::new()
+                .route(
+                    "/api/v0/shared/minecraft/screenshots/{slug}/png",
+                    get(api_v0_shared_minecraft_screenshots::api_v0_shared_minecraft_screenshots_png),
+                )
+                .with_state(
+                    api_v0_shared_minecraft_screenshots::ApiV0SharedMinecraftScreenshotsFileHandlerState {
+                        screenshots: minecraft_screenshots_service,
+                        files: Arc::new(ContentStore::new(
+                            shared_root,
+                            ResourcesBasePath::MinecraftScreenshotFiles,
+                            ".png",
+                        )),
+                    },
+                ),
+        );
+
     let minecraft_status_router = Router::new()
         .route(
             "/api/v0/status/minecraft/servers",
@@ -145,6 +176,7 @@ pub fn init_http(
         .merge(maps_router)
         .merge(worlds_router)
         .merge(instructions_router)
+        .merge(screenshots_router)
         .merge(minecraft_status_router);
 
     if let Some(service) = discord_roles_service {
@@ -292,6 +324,13 @@ mod tests {
         );
         let markdown =
             ContentStore::<String>::new(content, ResourcesBasePath::InstructionsMarkdown, ".md");
+        let screenshots = ContentStore::<
+            crate::domain::shared_content::minecraft_screenshot::MinecraftScreenshot,
+        >::new(
+            content,
+            ResourcesBasePath::MinecraftScreenshotMetadata,
+            ".yaml",
+        );
         init_http(
             catalog,
             Arc::new(MinecraftWorldsService::new(Arc::new(worlds))),
@@ -299,6 +338,11 @@ mod tests {
                 Arc::new(instructions),
                 Arc::new(markdown),
             )),
+            Arc::new(
+                crate::services::shared_content::minecraft_screenshots_service::MinecraftScreenshotsService::new(
+                    Arc::new(screenshots),
+                ),
+            ),
             shared,
             checker,
             discord_roles,
@@ -400,6 +444,117 @@ mod tests {
                     assert!(!response.headers().contains_key("content-disposition"));
                 }
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn screenshot_routes_expose_metadata_and_redirect_png_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("minecraft_screenshots")).unwrap();
+        let content = root.join("content");
+        fs::create_dir_all(content.join("minecraft_screenshots")).unwrap();
+        let shared = root.join("shared");
+        fs::create_dir_all(shared.join("minecraft_screenshots")).unwrap();
+        let example = include_str!(
+            "../resources_data/examples/minecraft_screenshots/minecraft_screenshot.example.yaml"
+        );
+        fs::write(
+            content.join("minecraft_screenshots/example-screenshot.yaml"),
+            example,
+        )
+        .unwrap();
+        fs::write(
+            content.join("minecraft_screenshots/special #雪.yaml"),
+            example.replace("example-screenshot", "special #雪"),
+        )
+        .unwrap();
+        fs::write(
+            content.join("minecraft_screenshots/corrupt.yaml"),
+            "slug: [",
+        )
+        .unwrap();
+        fs::write(
+            content.join("minecraft_screenshots/missing.yaml"),
+            example.replace("example-screenshot", "missing"),
+        )
+        .unwrap();
+        fs::write(
+            shared.join("minecraft_screenshots/example-screenshot.png"),
+            b"png",
+        )
+        .unwrap();
+        fs::write(shared.join("minecraft_screenshots/special #雪.png"), b"png").unwrap();
+        let app = router_with_maps(None, &content, &shared);
+
+        let (status, _, list) = request(
+            app.clone(),
+            "/api/v0/shared/minecraft/screenshots/list",
+            "GET",
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            list,
+            serde_json::json!(["corrupt", "example-screenshot", "missing", "special #雪"])
+        );
+
+        let (status, _, metadata) = request(
+            app.clone(),
+            "/api/v0/shared/minecraft/screenshots/example-screenshot/yaml",
+            "GET",
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            metadata,
+            serde_json::json!({
+                "slug": "example-screenshot",
+                "name": "Example Screenshot",
+                "tags": ["example", "sky"]
+            })
+        );
+
+        for (encoded, expected_uri) in [
+            (
+                "example-screenshot",
+                "/_internal/minecraft-screenshots/example-screenshot.png",
+            ),
+            (
+                "special%20%23%E9%9B%AA",
+                "/_internal/minecraft-screenshots/special%20%23%E9%9B%AA.png",
+            ),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(format!(
+                            "/api/v0/shared/minecraft/screenshots/{encoded}/png"
+                        ))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 200, "{encoded}");
+            assert_eq!(response.headers()[CONTENT_TYPE], "image/png");
+            assert_eq!(response.headers()["x-accel-redirect"], expected_uri);
+            assert!(!response.headers().contains_key("content-disposition"));
+        }
+
+        for path in [
+            "/api/v0/shared/minecraft/screenshots/missing/png",
+            "/api/v0/shared/minecraft/screenshots/unknown/yaml",
+            "/api/v0/shared/minecraft/screenshots/unknown/png",
+        ] {
+            assert_eq!(request(app.clone(), path, "GET").await.0, 404, "{path}");
+        }
+        for path in [
+            "/api/v0/shared/minecraft/screenshots/corrupt/yaml",
+            "/api/v0/shared/minecraft/screenshots/corrupt/png",
+        ] {
+            assert_eq!(request(app.clone(), path, "GET").await.0, 500, "{path}");
         }
     }
 
