@@ -31,7 +31,10 @@ use crate::scheduler::rebuild_index::rebuild_index_scheduler::{
     IndexRebuildable, RebuildIndexScheduler,
 };
 use crate::services::discord_roles::discord_roles_service::DiscordRolesService;
-use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
+use crate::services::minecraft_servers::{
+    minecraft_servers_service::MinecraftServersService,
+    minecraft_servers_status_checker::MinecraftServerStatusChecker,
+};
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_screenshots_service::MinecraftScreenshotsService;
 
@@ -72,8 +75,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     unpack_resources(&roots)?;
 
     // init services
-    let minecraft_servers_status_checker = Arc::new(MinecraftServerStatusChecker::new(
-        config.minecraft_servers_status_checker,
+    let servers = Arc::new(MinecraftServersService::new(&roots.content_root));
+    let checker = Arc::new(MinecraftServerStatusChecker::new(
+        servers.clone(),
+        config.minecraft_servers.check_duration_in_seconds,
     ));
 
     let discord_roles_check_duration = config.discord_roles.check_duration_in_seconds;
@@ -146,10 +151,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // init rebuild_index service.
     let mut services_to_rebuild: Vec<(&str, Arc<dyn IndexRebuildable>)> = vec![
-        (
-            "minecraft_servers",
-            minecraft_servers_status_checker.clone(),
-        ),
+        ("minecraft_servers", servers.clone()),
+        ("minecraft_server_status", checker),
         ("minecraft_maps", minecraft_maps_service.clone()),
         ("minecraft_worlds", minecraft_worlds_service.clone()),
         ("instructions", instructions_service.clone()),
@@ -169,7 +172,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         instructions_service,
         minecraft_screenshots_service,
         &roots.shared_root,
-        minecraft_servers_status_checker,
+        servers,
         discord_roles_service,
     );
 

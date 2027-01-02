@@ -96,6 +96,13 @@ location ^~ /_internal/minecraft-map-previews/ {
     default_type image/webp;
 }
 
+location ^~ /_internal/minecraft-server-previews/ {
+    internal;
+    alias /srv/mgdsc/data/shared/minecraft_servers_previews/;
+    disable_symlinks on from=$document_root;
+    default_type image/webp;
+}
+
 location ^~ /_internal/minecraft-world-previews/ {
     internal;
     alias /srv/mgdsc/data/shared/minecraft_worlds_previews/;
@@ -178,9 +185,11 @@ All data is served by the API, which is versioned: the current version is `v0`, 
 | `GET` | `/api/v0/shared/instructions/list` | Slugs of all instructions |
 | `GET` | `/api/v0/shared/instructions/{slug}/yaml` | Public metadata of an instruction |
 | `GET` | `/api/v0/shared/instructions/{slug}/markdown` | Markdown body of an instruction |
-| `GET` | `/api/v0/status/minecraft/servers` | Statuses of all configured Minecraft servers, as a slug-to-object map |
-| `GET` | `/api/v0/status/minecraft/servers/list` | Object containing the slugs of all configured Minecraft servers |
-| `GET` | `/api/v0/status/minecraft/servers/{slug}` | Status object for one configured server |
+| `GET` | `/api/v0/shared/minecraft/servers/{slug}/yaml` | Public server metadata as JSON |
+| `GET` | `/api/v0/shared/minecraft/servers/{slug}/preview` | WebP preview served by nginx |
+| `GET` | `/api/v0/shared/minecraft/servers/status` | Statuses of all published Minecraft servers, including game version and player counts for servers answering Server List Ping |
+| `GET` | `/api/v0/shared/minecraft/servers/list` | Object containing the slugs of published Minecraft servers |
+| `GET` | `/api/v0/shared/minecraft/servers/{slug}/status` | Status object for one configured server |
 | `GET` | `/api/v0/discord/roles/guilds` | Names of the guilds known to the Discord roles service |
 | `GET` | `/api/v0/discord/roles/guilds/{guild_name}/categories` | Role category names of one guild |
 | `GET` | `/api/v0/discord/roles/guilds/{guild_name}/categories/{category_name}/roles` | Roles of one category in one guild |
@@ -314,11 +323,32 @@ Returns `404 not_found` for an unknown slug and `500 internal_error` if the meta
 
 The instruction metadata YAML must exist and be valid, and the Markdown file must be present and valid UTF-8; otherwise the endpoint returns `404 not_found` or `500 internal_error`.
 
-### Minecraft server statuses
+### Minecraft servers
 
-Configured servers come from `minecraft_servers_status_checker.minecraftServerToCheck`. The checker refreshes statuses every `checkDurationInSeconds`; before the first check every server reports `unknown`.
+Store each server in `data/content/minecraft_servers/<slug>.yaml`. The filename must match the slug. All fields are required. The bundled example lives in `data/examples/minecraft_servers/minecraft_server.example.yaml`.
 
-A status object has a single `status` field:
+```yaml
+slug: survival
+name: Survival
+description: Vanilla survival with friends.
+host: mc.example.com
+port: 25565
+published: true
+mustWork: true
+```
+
+The catalog refreshes every 5 seconds. The checker monitors all valid entries, including unpublished servers. Set the polling interval in the application config.
+
+```yaml
+minecraftServers:
+  checkDurationInSeconds: 30
+```
+
+New servers and servers with a changed host or port report `unknown` until checked. The checker logs a warning when a server with `mustWork: true` goes offline.
+
+Only published servers appear in public responses. Missing or unpublished servers return 404. The `/{slug}/yaml` endpoint returns JSON containing `slug`, `name`, `description`, `host` and `port`. Place optional images in `data/shared/minecraft_servers_previews/<slug>.webp`. The `/{slug}/preview` endpoint uses X-Accel-Redirect and returns 404 when the image is missing.
+
+A status object always has a `status` field:
 
 | Value | Meaning |
 | --- | --- |
@@ -327,22 +357,35 @@ A status object has a single `status` field:
 | `offline` | The check failed |
 | `shutdown` | The server is marked as intentionally shut down |
 
-**`GET /api/v0/status/minecraft/servers`** — object mapping every configured slug to its status:
+When a server is `online`, the checker also sends a Java Edition Server List Ping (handshake with state `status` and a status request) and waits up to 3 seconds for the JSON response. If the server responds with game version and/or player counts, the status object includes:
+
+- `version.name` — the version string reported by the server (for example `"Paper 1.20.4"` or `"Vanilla 1.21"`);
+- `version.protocol` — the numeric protocol version, omitted when the server does not report a valid number;
+- `players.online` and `players.max` — current and maximum player counts.
+
+Servers that do not answer the status request are still reported as `online`, just without the `version` and `players` fields.
+
+**`GET /api/v0/shared/minecraft/servers/status`** — object mapping every published slug to its status:
 
 ```json
 {
-  "survival": { "status": "online" },
-  "creative": { "status": "offline" }
+  "survival": {
+    "status": "online",
+    "version": { "name": "Paper 1.20.4", "protocol": 765 },
+    "players": { "online": 7, "max": 20 }
+  },
+  "creative": { "status": "online" },
+  "modded": { "status": "offline" }
 }
 ```
 
-**`GET /api/v0/status/minecraft/servers/list`** — configured slugs:
+**`GET /api/v0/shared/minecraft/servers/list`** — published slugs:
 
 ```json
-{ "servers": ["survival", "creative"] }
+{ "servers": ["creative", "modded", "survival"] }
 ```
 
-**`GET /api/v0/status/minecraft/servers/{slug}`** — status of one configured server; an unknown slug returns `404 not_found`. A configured server whose slug is `list` cannot be fetched individually, because `/api/v0/status/minecraft/servers/list` is reserved for the list route.
+**`GET /api/v0/shared/minecraft/servers/{slug}/status`** — status of one published server.
 
 ### Discord roles
 

@@ -45,6 +45,7 @@ impl ResourceRoots {
         match directory {
             // content root sub folders
             ResourcesBasePath::MinecraftMapMetadata
+            | ResourcesBasePath::MinecraftServerMetadata
             | ResourcesBasePath::MinecraftWorldMetadata
             | ResourcesBasePath::InstructionsMetadata
             | ResourcesBasePath::MinecraftScreenshotMetadata
@@ -55,10 +56,12 @@ impl ResourceRoots {
             | ResourcesBasePath::MinecraftWorldArchives
             | ResourcesBasePath::MinecraftScreenshotFiles
             | ResourcesBasePath::MinecraftMapPreviews
+            | ResourcesBasePath::MinecraftServerPreviews
             | ResourcesBasePath::MinecraftWorldPreviews => &self.shared_root,
 
             // examples root sub folders
             ResourcesBasePath::ExampleMapMetadata
+            | ResourcesBasePath::ExampleServerMetadata
             | ResourcesBasePath::ExampleWorldMetadata
             | ResourcesBasePath::ExampleScreenshotMetadata
             | ResourcesBasePath::ExampleInstructionMetadata => &self.examples_root,
@@ -148,6 +151,18 @@ impl ResourcesUnpacker {
             })?
         };
         let relative =
+            ResourcesBasePath::ExampleServerMetadata.resolve("minecraft_server.example.yaml")?;
+        let target = checked_child(&roots.examples_root, Path::new(&relative))?;
+        let server_installed = if target.is_file() {
+            false
+        } else {
+            install_file(target.parent().unwrap(), &target, |file| {
+                file.write_all(include_bytes!(
+                    "../resources_data/examples/minecraft_servers/minecraft_server.example.yaml"
+                ))
+            })?
+        };
+        let relative =
             ResourcesBasePath::ExampleWorldMetadata.resolve("minecraft_world.example.yaml")?;
         let target = checked_child(&roots.examples_root, Path::new(&relative))?;
         let world_installed = if target.is_file() {
@@ -201,6 +216,7 @@ impl ResourcesUnpacker {
         }
 
         Ok(installed
+            || server_installed
             || world_installed
             || screenshot_installed
             || instruction_installed
@@ -339,6 +355,19 @@ mod tests {
         assert!(unpacker.unpack(&roots).unwrap());
         assert!(roots.quarantine_root.is_dir());
         assert!(roots.shared_root.join("minecraft_maps_previews").is_dir());
+        assert!(roots.content_root.join("minecraft_servers").is_dir());
+        assert!(
+            roots
+                .shared_root
+                .join("minecraft_servers_previews")
+                .is_dir()
+        );
+        assert!(
+            roots
+                .examples_root
+                .join("minecraft_servers/minecraft_server.example.yaml")
+                .is_file()
+        );
         assert!(roots.shared_root.join("minecraft_worlds_previews").is_dir());
         assert!(roots.shared_root.join("minecraft_screenshots").is_dir());
         assert!(roots.content_root.join("instructions").is_dir());

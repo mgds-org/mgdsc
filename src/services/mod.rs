@@ -1,3 +1,3 @@
 pub mod discord_roles;
-pub mod minecraft_servers_status_checker;
+pub mod minecraft_servers;
 pub mod shared_content;

@@ -3,6 +3,9 @@ use super::error::ResourcesError;
 /// Runtime resource directories shared by startup and map storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResourcesBasePath {
+    MinecraftServerMetadata,
+    MinecraftServerPreviews,
+    ExampleServerMetadata,
     /// Minecraft map ZIP archives shared from the Discord server.
     MinecraftMapArchives,
     /// Minecraft server world ZIP archives.
@@ -38,7 +41,10 @@ pub enum ResourcesBasePath {
 
 impl ResourcesBasePath {
     /// Directories created if missing, including for empty forks.
-    pub const ALL: [ResourcesBasePath; 14] = [
+    pub const ALL: [ResourcesBasePath; 17] = [
+        Self::MinecraftServerMetadata,
+        Self::MinecraftServerPreviews,
+        Self::ExampleServerMetadata,
         ResourcesBasePath::MinecraftMapArchives,
         ResourcesBasePath::MinecraftWorldArchives,
         ResourcesBasePath::MinecraftScreenshotFiles,
@@ -58,6 +64,8 @@ impl ResourcesBasePath {
     /// The destination directory, always ending with `'/'`.
     pub fn base_path(self) -> &'static str {
         match self {
+            Self::MinecraftServerMetadata | Self::ExampleServerMetadata => "minecraft_servers/",
+            Self::MinecraftServerPreviews => "minecraft_servers_previews/",
             Self::MinecraftMapArchives => "minecraft_maps_zips/",
             Self::MinecraftWorldArchives => "minecraft_worlds_zips/",
             Self::MinecraftScreenshotFiles => "minecraft_screenshots/",

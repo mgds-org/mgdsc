@@ -79,7 +79,6 @@ impl ConfigLoader {
                 message: error.to_string(),
             })?;
         config.http.validate(source)?;
-        config.minecraft_servers_status_checker.validate(source)?;
         Ok(config)
     }
 }
@@ -106,18 +105,7 @@ mod tests {
         assert_eq!(config.resources.content_base_path, "data/content/");
         assert_eq!(config.resources.shared_base_path, "data/shared/");
         assert_eq!(config.resources.examples_base_path, "data/examples/");
-        assert_eq!(
-            config
-                .minecraft_servers_status_checker
-                .check_duration_in_seconds,
-            20
-        );
-        assert!(
-            config
-                .minecraft_servers_status_checker
-                .minecraft_server_to_check
-                .is_empty()
-        );
+        assert_eq!(config.minecraft_servers.check_duration_in_seconds, 30);
         assert!(config.discord_roles.guilds.is_empty());
         assert!(config.discord_roles.bot_token.is_none());
     }
@@ -209,9 +197,8 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
-minecraft_servers_status_checker:
+minecraftServers:
   checkDurationInSeconds: 20
-  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -222,16 +209,14 @@ minecraft_servers_status_checker:
 
     #[test]
     fn missing_resources_section_is_an_error() {
-        let error = parse(
-            "http:\n  port: 8080\nminecraft_servers_status_checker:\n  checkDurationInSeconds: 20\n  minecraftServerToCheck: []\n",
-        )
-        .unwrap_err();
+        let error = parse("http:\n  port: 8080\nminecraftServers:\n  checkDurationInSeconds: 20\n")
+            .unwrap_err();
         assert!(matches!(error, ConfigError::Parse { .. }));
         assert!(error.to_string().contains("missing field `resources`"));
     }
 
     #[test]
-    fn missing_minecraft_servers_status_checker_section_is_an_error() {
+    fn missing_minecraft_servers_section_is_an_error() {
         let error = parse(
             r#"
 http:
@@ -249,7 +234,7 @@ resources:
         assert!(
             error
                 .to_string()
-                .contains("missing field `minecraft_servers_status_checker`")
+                .contains("missing field `minecraftServers`")
         );
     }
 
@@ -265,9 +250,8 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
-minecraft_servers_status_checker:
+minecraftServers:
   checkDurationInSeconds: 20
-  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -287,9 +271,8 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
-minecraft_servers_status_checker:
+minecraftServers:
   checkDurationInSeconds: 20
-  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -314,9 +297,8 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
-minecraft_servers_status_checker:
+minecraftServers:
   checkDurationInSeconds: 20
-  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -335,9 +317,8 @@ resources:
   contentBasePath: "c/"
   sharedBasePath: "h/"
   examplesBasePath: "e/"
-minecraft_servers_status_checker:
+minecraftServers:
   checkDurationInSeconds: 20
-  minecraftServerToCheck: []
 "#,
         )
         .unwrap_err();
@@ -361,48 +342,6 @@ minecraft_servers_status_checker:
         );
     }
 
-    fn with_servers(servers: &str) -> String {
-        DEFAULT_CONFIG.replace(
-            "minecraftServerToCheck: []",
-            &format!("minecraftServerToCheck:\n{servers}"),
-        )
-    }
-
-    #[test]
-    fn loads_both_spellings_of_must_work() {
-        for field in ["mustWork", "must_work"] {
-            let yaml = with_servers(&format!(
-                "    - slug: survival\n      host: mc.example.com\n      port: 25565\n      {field}: true"
-            ));
-            assert!(
-                parse(&yaml)
-                    .unwrap()
-                    .minecraft_servers_status_checker
-                    .minecraft_server_to_check[0]
-                    .must_work
-            );
-        }
-    }
-
-    #[test]
-    fn validates_minecraft_server_entries() {
-        let valid = "    - slug: survival\n      host: mc.example.com\n      port: 25565\n      mustWork: true";
-        for (servers, index, reason) in [
-            (valid.replace("survival", "''"), 0, "slug"),
-            (valid.replace("survival", "bad/slug"), 0, "slug"),
-            (valid.replace("mc.example.com", "' '"), 0, "host"),
-            (valid.replace("25565", "0"), 0, "port"),
-            (format!("{valid}\n{valid}"), 1, "duplicate slug"),
-        ] {
-            let error = parse(&with_servers(&servers)).unwrap_err().to_string();
-            assert!(
-                error.contains(&format!("minecraftServerToCheck[{index}]"))
-                    && error.contains(reason),
-                "{error}"
-            );
-        }
-    }
-
     #[test]
     fn a_file_on_disk_overrides_the_default() {
         let path = PathBuf::from("target/config-loader-override.yaml");
@@ -416,13 +355,8 @@ resources:
   contentBasePath: "/srv/content/"
   sharedBasePath: "/srv/shared/"
   examplesBasePath: "/srv/examples/"
-minecraft_servers_status_checker:
+minecraftServers:
   checkDurationInSeconds: 20
-  minecraftServerToCheck:
-    - host: "mc.example.net"
-      port: 25565
-      slug: server
-      must_work: true
 "#,
         )
         .unwrap();
@@ -432,16 +366,6 @@ minecraft_servers_status_checker:
 
         assert_eq!(config.http.port, 9090);
         assert!(config.discord_roles.guilds.is_empty());
-        assert_eq!(
-            config
-                .minecraft_servers_status_checker
-                .minecraft_server_to_check,
-            [crate::config::MinecraftServerToCheck {
-                host: "mc.example.net".to_owned(),
-                port: 25565,
-                slug: "server".to_string(),
-                must_work: true,
-            }]
-        );
+        assert_eq!(config.minecraft_servers.check_duration_in_seconds, 20);
     }
 }

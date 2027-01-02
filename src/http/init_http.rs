@@ -11,14 +11,14 @@ use tower_http::catch_panic::CatchPanicLayer;
 
 use crate::http::handles::{
     api_v0_discord_roles, api_v0_health, api_v0_shared_instructions, api_v0_shared_minecraft_maps,
-    api_v0_shared_minecraft_screenshots, api_v0_shared_minecraft_worlds,
-    api_v0_status_minecraft_servers, api_v0_version,
+    api_v0_shared_minecraft_screenshots, api_v0_shared_minecraft_servers as servers,
+    api_v0_shared_minecraft_worlds, api_v0_version,
 };
 use crate::http::{error::ApiError, handles::api_v0_status};
 use crate::services::discord_roles::discord_roles_service::{
     DiscordRolesService, DiscordRolesServiceInfoProvider,
 };
-use crate::services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker;
+use crate::services::minecraft_servers::minecraft_servers_service::MinecraftServersService;
 use crate::services::shared_content::instructions_service::InstructionsService;
 use crate::services::shared_content::minecraft_maps_service::MinecraftMapsService;
 use crate::services::shared_content::minecraft_screenshots_service::MinecraftScreenshotsService;
@@ -37,7 +37,7 @@ pub fn init_http(
     instructions_service: Arc<InstructionsService>,
     minecraft_screenshots_service: Arc<MinecraftScreenshotsService>,
     shared_root: &std::path::Path,
-    minecraft_server_status_checker: Arc<MinecraftServerStatusChecker>,
+    minecraft_servers: Arc<MinecraftServersService>,
     discord_roles_service: Option<Arc<DiscordRolesService>>,
 ) -> Router {
     let utils_router = Router::new()
@@ -157,27 +157,39 @@ pub fn init_http(
                 ),
         );
 
-    let minecraft_status_router = Router::new()
+    let minecraft_servers_router = Router::new()
+        .route("/api/v0/shared/minecraft/servers/list", get(servers::list))
         .route(
-            "/api/v0/status/minecraft/servers",
-            get(api_v0_status_minecraft_servers::api_v0_status_minecraft_servers),
+            "/api/v0/shared/minecraft/servers/status",
+            get(servers::statuses),
         )
         .route(
-            "/api/v0/status/minecraft/servers/list",
-            get(api_v0_status_minecraft_servers::api_v0_status_minecraft_servers_list),
+            "/api/v0/shared/minecraft/servers/{slug}/status",
+            get(servers::status),
         )
         .route(
-            "/api/v0/status/minecraft/servers/{slug}",
-            get(api_v0_status_minecraft_servers::api_v0_status_minecraft_server),
+            "/api/v0/shared/minecraft/servers/{slug}/yaml",
+            get(servers::yaml),
         )
-        .with_state(minecraft_server_status_checker);
+        .route(
+            "/api/v0/shared/minecraft/servers/{slug}/preview",
+            get(servers::preview),
+        )
+        .with_state(servers::ServersState {
+            service: minecraft_servers,
+            previews: Arc::new(ContentStore::new(
+                shared_root,
+                ResourcesBasePath::MinecraftServerPreviews,
+                ".webp",
+            )),
+        });
 
     let mut router = utils_router
         .merge(maps_router)
         .merge(worlds_router)
         .merge(instructions_router)
         .merge(screenshots_router)
-        .merge(minecraft_status_router);
+        .merge(minecraft_servers_router);
 
     if let Some(service) = discord_roles_service {
         let state: Arc<dyn DiscordRolesServiceInfoProvider + Send + Sync> = service;
@@ -261,13 +273,9 @@ mod tests {
         DiscordRolesService, InstructionsService, MinecraftMapsService, ResourcesBasePath,
         init_http,
     };
-    use crate::{
-        config::{ConfigMinecraftServersStatusChecker, MinecraftServerToCheck},
-        domain::shared_content::{
-            content_store::ContentStore, instruction::Instruction, minecraft_map::MinecraftMap,
-            minecraft_world::MinecraftWorld,
-        },
-        services::minecraft_servers_status_checker::minecraft_servers_status_checker_service::MinecraftServerStatusChecker,
+    use crate::domain::shared_content::{
+        content_store::ContentStore, instruction::Instruction, minecraft_map::MinecraftMap,
+        minecraft_world::MinecraftWorld,
     };
 
     fn router(discord_roles: Option<Arc<DiscordRolesService>>) -> Router {
@@ -299,18 +307,7 @@ mod tests {
         content: &Path,
         shared: &Path,
     ) -> Router {
-        let checker = Arc::new(MinecraftServerStatusChecker::new(
-            ConfigMinecraftServersStatusChecker {
-                check_duration_in_seconds: 60,
-                minecraft_server_to_check: vec![MinecraftServerToCheck {
-                    slug: "alpha".into(),
-                    host: "127.0.0.1".into(),
-                    port: 1,
-                    must_work: false,
-                }],
-            },
-        ));
-
+        let servers = Arc::new(super::MinecraftServersService::new(content));
         use crate::services::shared_content::minecraft_worlds_service::MinecraftWorldsService;
         let worlds = ContentStore::<MinecraftWorld>::new(
             content,
@@ -344,7 +341,7 @@ mod tests {
                 ),
             ),
             shared,
-            checker,
+            servers,
             discord_roles,
         )
     }
@@ -1000,9 +997,89 @@ mod tests {
 
     #[tokio::test]
     async fn returns_status_as_json_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("minecraft_servers")).unwrap();
+        std::fs::write(
+            root.join("minecraft_servers/survival.yaml"),
+            include_str!(
+                "../resources_data/examples/minecraft_servers/minecraft_server.example.yaml"
+            ),
+        )
+        .unwrap();
+        let yaml = std::fs::read_to_string(root.join("minecraft_servers/survival.yaml")).unwrap();
+        std::fs::write(
+            root.join("minecraft_servers/private.yaml"),
+            yaml.replace("survival", "private")
+                .replace("published: true", "published: false"),
+        )
+        .unwrap();
+        let app = router_with_maps(None, root, root);
+        let base = "/api/v0/shared/minecraft/servers";
+        for (suffix, expected) in [
+            ("list", serde_json::json!({"servers":["survival"]})),
+            (
+                "status",
+                serde_json::json!({"survival":{"status":"unknown"}}),
+            ),
+            (
+                "survival/yaml",
+                serde_json::json!({"slug":"survival","name":"Survival","description":"Vanilla survival with friends.","host":"mc.example.com","port":25565}),
+            ),
+        ] {
+            let (code, _, value) = request(app.clone(), &format!("{base}/{suffix}"), "GET").await;
+            assert_eq!(code, 200);
+            assert_eq!(value, expected);
+        }
+        assert_eq!(
+            request(app.clone(), &format!("{base}/survival/preview"), "GET")
+                .await
+                .0,
+            404
+        );
+        let previews = root.join("minecraft_servers_previews");
+        std::fs::create_dir(&previews).unwrap();
+        for slug in ["private", "survival"] {
+            std::fs::write(previews.join(format!("{slug}.webp")), b"webp").unwrap();
+        }
+        for suffix in ["yaml", "status", "preview"] {
+            assert_eq!(
+                request(app.clone(), &format!("{base}/private/{suffix}"), "GET")
+                    .await
+                    .0,
+                404
+            );
+        }
+        for suffix in ["", "/list", "/survival"] {
+            assert_eq!(
+                request(
+                    app.clone(),
+                    &format!("/api/v0/status/minecraft/servers{suffix}"),
+                    "GET"
+                )
+                .await
+                .0,
+                404
+            );
+        }
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("{base}/survival/preview"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.headers()["x-accel-redirect"],
+            "/_internal/minecraft-server-previews/survival.webp"
+        );
+        assert_eq!(response.headers()[CONTENT_TYPE], "image/webp");
         let (status, content_type, body) = request(
-            router(None),
-            "/api/v0/status/minecraft/servers/alpha",
+            app,
+            "/api/v0/shared/minecraft/servers/survival/status",
             "GET",
         )
         .await;
@@ -1015,7 +1092,7 @@ mod tests {
     async fn unknown_slug_is_json_not_found() {
         let (status, content_type, body) = request(
             router(None),
-            "/api/v0/status/minecraft/servers/missing",
+            "/api/v0/shared/minecraft/servers/missing/status",
             "GET",
         )
         .await;
@@ -1042,7 +1119,7 @@ mod tests {
     async fn wrong_method_is_json_method_not_allowed() {
         let (status, content_type, body) = request(
             router(None),
-            "/api/v0/status/minecraft/servers/alpha",
+            "/api/v0/shared/minecraft/servers/survival/status",
             "POST",
         )
         .await;

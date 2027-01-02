@@ -2,7 +2,7 @@ use serde::Deserialize;
 
 use super::config_discord_roles::ConfigDiscordRoles;
 use super::config_http_init::ConfigHttpInit;
-use super::config_minecraft_servers_status_checker::ConfigMinecraftServersStatusChecker;
+use super::config_minecraft_servers::ConfigMinecraftServers;
 use super::config_resources::ConfigResources;
 
 /// Aggregate holder for every configuration section of the application.
@@ -19,7 +19,8 @@ pub struct ConfigContext {
     pub resources: ConfigResources,
 
     /// Minecraft server status checker settings.
-    pub minecraft_servers_status_checker: ConfigMinecraftServersStatusChecker,
+    #[serde(rename = "minecraftServers")]
+    pub minecraft_servers: ConfigMinecraftServers,
 
     /// Discord guilds and role categories. Defaults to an empty guild list.
     #[serde(default)]
